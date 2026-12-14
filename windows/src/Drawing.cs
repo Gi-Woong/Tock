@@ -408,6 +408,7 @@ namespace Tock
 
         public GlowLayer()
         {
+            host.Width = host.Height = inner.Width = inner.Height = 0;   // 첫 그리기 전에도 배치가 되도록
             inner.Effect = blur;
             host.Children.Add(inner);
             host.CacheMode = new BitmapCache(1);
