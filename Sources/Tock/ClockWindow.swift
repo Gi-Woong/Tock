@@ -106,7 +106,8 @@ struct HoverToolbar: View {
             btn("gear_alt", on: false, help: L("설정")) { openSettings() }
             btn("xmark", on: false, help: L("시계 숨기기") + " (⌥⌘T)", size: 13) { hide() }
         }
-        .padding(5)
+        .padding(.horizontal, 5)
+        .frame(height: AccessoryRow.height)
         .background(
             RoundedRectangle(cornerRadius: 10).fill(th.bg.opacity(0.96))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(th.stroke.opacity(th.strokeOpacity)))
@@ -302,6 +303,26 @@ final class IslandState: ObservableObject {
     @Published var hover = false
 }
 
+/// 시계 바로 위(공간이 없으면 아래) 한 줄: 왼쪽 신호등 캡슐, 오른쪽 호버 툴바. 높이가 같아 나란히 놓인다.
+enum AccessoryRow {
+    static let height: CGFloat = 30
+    static let gap: CGFloat = 4       // 시계와의 간격
+    static let spacing: CGFloat = 6   // 시계가 좁을 때 캡슐과 툴바 사이 최소 간격
+
+    static func frames(clock f: NSRect, screen vf: NSRect?, island: NSSize, toolbar: NSSize) -> (island: NSRect, toolbar: NSRect) {
+        var y = f.maxY + gap
+        var ix = f.minX
+        var tx = max(f.maxX - toolbar.width, ix + island.width + spacing)
+        if let vf {
+            if y + height > vf.maxY { y = max(f.minY - gap - height, vf.minY + gap) }
+            let total = island.width + spacing + toolbar.width
+            ix = max(min(ix, vf.maxX - gap - total), vf.minX + gap)
+            tx = max(min(f.maxX, vf.maxX - gap) - toolbar.width, ix + island.width + spacing)
+        }
+        return (NSRect(origin: NSPoint(x: ix, y: y), size: island), NSRect(origin: NSPoint(x: tx, y: y), size: toolbar))
+    }
+}
+
 struct IslandView: View {
     @ObservedObject var prefs: Prefs
     @ObservedObject var island: IslandState
@@ -312,7 +333,8 @@ struct IslandView: View {
     var body: some View {
         let th = prefs.theme.theme
         TrafficLights(onRed: onRed, onYellow: onYellow, onGreen: onGreen, externalHover: island.hover)
-            .padding(.horizontal, 11).padding(.vertical, 7)
+            .padding(.horizontal, 12)
+            .frame(height: AccessoryRow.height)
             .background(
                 Capsule().fill(th.isLight ? Color.white : Color(hex: 0x0B0B0C))
                     .overlay(Capsule().strokeBorder(th.isLight ? Color.black.opacity(0.1) : Color.white.opacity(0.12)))
@@ -361,7 +383,6 @@ final class ClockWindowController {
     let islandPanel = ClockPanel()
     private let islandState = IslandState()
     private var islandView: IslandHostingView!
-    private var islandBelow = false
     private var hostingView: ClockHostingView!
     private var toolbarView: ToolbarHostingView!
     private var bag = Set<AnyCancellable>()
@@ -460,7 +481,7 @@ final class ClockWindowController {
 
     func updateIsland() {
         if state.active && panel.isVisible && !prefs.locked {
-            positionIsland()
+            positionToolbar()
             if !islandPanel.isVisible {
                 islandPanel.alphaValue = 0
                 islandPanel.orderFrontRegardless()
@@ -471,19 +492,6 @@ final class ClockWindowController {
             islandState.hover = false
         }
         positionToolbar()
-    }
-
-    private func positionIsland() {
-        let fit = islandView.fittingSize
-        let f = panel.frame
-        let gap: CGFloat = 4
-        var origin = NSPoint(x: f.minX, y: f.maxY + gap)   // 시계 왼쪽 끝에 맞춤
-        islandBelow = false
-        if let vf = panel.screen?.visibleFrame {
-            if origin.y + fit.height > vf.maxY { origin.y = f.minY - gap - fit.height; islandBelow = true }
-            origin.x = min(max(origin.x, vf.minX + 4), vf.maxX - 4 - fit.width)
-        }
-        islandPanel.setFrame(NSRect(origin: origin, size: fit), display: true)
     }
 
     func resize() {
@@ -603,17 +611,12 @@ final class ClockWindowController {
         }
     }
 
+    /// 캡슐과 툴바를 같은 줄에 놓음. 한쪽만 보일 때도 자리가 바뀌지 않도록 항상 함께 계산한다.
     func positionToolbar() {
-        if islandPanel.isVisible { positionIsland() }
-        let fit = toolbarView.fittingSize
-        let f = panel.frame
-        let below = islandPanel.isVisible && islandBelow ? islandPanel.frame.minY : f.minY
-        var origin = NSPoint(x: f.maxX - fit.width, y: below - 8 - fit.height)
-        if let vf = panel.screen?.visibleFrame, origin.y < vf.minY {
-            origin.y = f.maxY + 8   // 아래 공간이 없으면 위로
-            if islandPanel.isVisible && !islandBelow { origin.y = islandPanel.frame.maxY + 8 }
-        }
-        toolbarPanel.setFrame(NSRect(origin: origin, size: fit), display: true)
+        let r = AccessoryRow.frames(clock: panel.frame, screen: panel.screen?.visibleFrame,
+                                    island: islandView.fittingSize, toolbar: toolbarView.fittingSize)
+        islandPanel.setFrame(r.island, display: true)
+        toolbarPanel.setFrame(r.toolbar, display: true)
     }
 
     func contextMenu() -> NSMenu? { app?.buildMenu(forContext: true) }
