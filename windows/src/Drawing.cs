@@ -163,20 +163,21 @@ namespace Tock
         static void Box(StreamGeometryContext c, double x, double y, double d) =>
             Poly(c, new[] { new Point(x, y), new Point(x + d, y), new Point(x + d, y + d), new Point(x, y + d) });
 
-        public static void Paths(string s, double x, double y, double h, GeometryGroup lit, GeometryGroup ghost, bool colonOn = true, double track = 0)
+        public static void Paths(string s, double x, double y, double h, GeometryGroup lit, GeometryGroup ghost, bool colonOn = true, double track = 0, GeometryGroup colonLit = null)
         {
             double sp = Math.Max(Sp + track, .02), colon = Math.Max(Colon + track / 2, .2), cx = x;
             var polys = Polys(h);
-            StreamGeometry gl = new StreamGeometry { FillRule = FillRule.Nonzero }, gg = new StreamGeometry { FillRule = FillRule.Nonzero };
+            StreamGeometry gl = new StreamGeometry { FillRule = FillRule.Nonzero }, gg = new StreamGeometry { FillRule = FillRule.Nonzero }, gc = new StreamGeometry();
             using (var cl = gl.Open())
             using (var cg = gg.Open())
+            using (var cc = gc.Open())
                 foreach (var ch in s)
                 {
                     if (ch == ':')
                     {
                         var d = h * T * .95;
                         foreach (var fy in new[] { .32, .68 })
-                            Box(colonOn ? cl : cg, cx + h * colon / 2 + (h - h * fy) * Lean - d / 2, y + h * fy - d / 2, d);
+                            Box(colonOn ? colonLit != null ? cc : cl : cg, cx + h * colon / 2 + (h - h * fy) * Lean - d / 2, y + h * fy - d / 2, d);
                         cx += h * colon;
                     }
                     else if (ch == '.')
@@ -192,7 +193,7 @@ namespace Tock
                         cx += h * W + h * sp;
                     }
                 }
-            lit.Children.Add(gl); ghost.Children.Add(gg);
+            lit.Children.Add(gl); ghost.Children.Add(gg); colonLit?.Children.Add(gc);
         }
 
         public static double PercentWidth(double h) => h * .5 + h * Lean;
@@ -403,7 +404,7 @@ namespace Tock
     {
         readonly Layer inner = new Layer();
         readonly BlurEffect blur = new BlurEffect { KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance };
-        readonly ScaleTransform up = new ScaleTransform();
+        readonly MatrixTransform at = new MatrixTransform();
         readonly Canvas host = new Canvas { IsHitTestVisible = false };
 
         public GlowLayer()
@@ -412,23 +413,29 @@ namespace Tock
             inner.Effect = blur;
             host.Children.Add(inner);
             host.CacheMode = new BitmapCache(1);
-            host.RenderTransform = up;
+            host.RenderTransform = at;
             host.HorizontalAlignment = HorizontalAlignment.Left; host.VerticalAlignment = VerticalAlignment.Top;
             Child = host;
             IsHitTestVisible = false;
         }
 
-        public void Set(double w, double h, double sigma, Action<DrawingContext> draw)
+        string shown;
+
+        /// key 가 같으면 다시 그리지 않음. area 는 빛을 내는 도형의 범위
+        public void Set(string key, Rect area, double sigma, Action<DrawingContext> draw)
         {
-            Visibility = draw == null ? Visibility.Collapsed : Visibility.Visible;
-            if (draw == null) return;
+            if (key == shown) return;
+            shown = key;
+            Visibility = draw == null || area.IsEmpty ? Visibility.Collapsed : Visibility.Visible;
+            if (Visibility != Visibility.Visible) { inner.Draw = null; return; }
             var radius = sigma * 2.6;
             var k = Math.Max(1, Math.Ceiling(radius / 36));
-            up.ScaleX = up.ScaleY = k;
+            area.Inflate(radius + 2, radius + 2);
+            at.Matrix = new Matrix(k, 0, 0, k, area.X, area.Y);
             blur.Radius = radius / k;
-            host.Width = inner.Width = w / k; host.Height = inner.Height = h / k;
-            inner.Draw = dc => { dc.PushTransform(new ScaleTransform(1 / k, 1 / k)); draw(dc); dc.Pop(); };
-            inner.InvalidateVisual();
+            host.Width = inner.Width = area.Width / k; host.Height = inner.Height = area.Height / k;
+            inner.Draw = dc => { dc.PushTransform(new MatrixTransform(1 / k, 0, 0, 1 / k, -area.X / k, -area.Y / k)); draw(dc); dc.Pop(); };
+            inner.InvalidateVisual(); InvalidateArrange();
         }
         protected override Size MeasureOverride(Size s) { Child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); return new Size(0, 0); }
         protected override Size ArrangeOverride(Size s) { Child.Arrange(new Rect(0, 0, host.Width, host.Height)); return s; }
@@ -438,13 +445,15 @@ namespace Tock
     {
         readonly Layer back = new Layer(), main = new Layer();
         readonly Grid glows = new Grid { IsHitTestVisible = false };
-        readonly GlowLayer ambient = new GlowLayer(), wideA = new GlowLayer(), wideB = new GlowLayer(), nearA = new GlowLayer(), nearB = new GlowLayer();
+        readonly GlowLayer ambient = new GlowLayer();
+        readonly GlowLayer[] wide = { new GlowLayer(), new GlowLayer(), new GlowLayer(), new GlowLayer() }, near = { new GlowLayer(), new GlowLayer(), new GlowLayer(), new GlowLayer() };
+        string dateKey; GeometryGroup dateLit, dateOffCached;
         public bool Chrome = true, Active;
         public double BackgroundOpacity = 1;
 
         public ClockView()
         {
-            foreach (var g in new[] { ambient, wideA, wideB, nearA, nearB }) glows.Children.Add(g);
+            foreach (var g in new[] { ambient }.Concat(wide).Concat(near)) glows.Children.Add(g);
             Children.Add(back); Children.Add(glows); Children.Add(main);
             main.IsHitTestVisible = false;
             SnapsToDevicePixels = false;
@@ -462,6 +471,8 @@ namespace Tock
             back.Draw = dc =>
             {
                 if (!Chrome) return;
+                // 둥근 모서리 바깥도 거의 투명하게 칠해, 모서리를 잡아 크기를 바꿀 수 있게 함 (완전히 투명하면 클릭이 뒤로 통과)
+                dc.DrawRectangle(U.Hex(0, 1 / 255.0).Brush(), null, new Rect(0, 0, L.Width, L.Height));
                 dc.DrawRoundedRectangle(th.Bg.Alpha(BackgroundOpacity).Brush(), new Pen(th.Stroke.Alpha(th.StrokeOpacity).Brush(), 1), rect, L.Radius, L.Radius);
                 if (Active)
                 {
@@ -471,7 +482,7 @@ namespace Tock
             };
 
             GeometryGroup fg = Group(), fgOff = Group(), sec = Group(), secOff = Group(), amOff = Group(), amPlain = Group(),
-                date = Group(), dateOff = Group(), prog = Group(), progOff = Group(), progGhost = Group(), colonDim = Group();
+                date = Group(), dateOff = Group(), prog = Group(), progOff = Group(), progGhost = Group(), colonDim = Group(), colon = Group();
             double x = L.Px, y = L.Py;
 
             if (t.AmPm.Length > 0)
@@ -490,14 +501,14 @@ namespace Tock
             var lit = new Rect(x, y, L.HmW + (p.Seconds ? L.H * .22 + L.SecW : 0), L.H);
             if (p.Digital)
             {
-                Seg.Paths(hm, x, y, L.H, fg, fgOff, t.ColonOn, p.LetterSpacing);
+                Seg.Paths(hm, x, y, L.H, fg, fgOff, t.ColonOn, p.LetterSpacing, colon);
                 if (p.Seconds) Seg.Paths(t.Second, sx, y + L.H - L.Hs, L.Hs, sec, secOff, true, p.LetterSpacing);
             }
             else
             {
                 double b = y + L.H, k = p.LetterSpacing * L.H * .6;
                 var hw = Glyphs.Digits(t.Hour, L.H, FontWeights.SemiBold, k, x, b, fg) + k;
-                var cw = Glyphs.Digits(":", L.H, FontWeights.SemiBold, k, x + hw, b, t.ColonOn ? fg : colonDim) + k;
+                var cw = Glyphs.Digits(":", L.H, FontWeights.SemiBold, k, x + hw, b, t.ColonOn ? colon : colonDim) + k;
                 Glyphs.Digits(t.Minute, L.H, FontWeights.SemiBold, k, x + hw + cw, b, fg);
                 if (p.Seconds) Glyphs.Digits(t.Second, L.Hs, FontWeights.Medium, p.LetterSpacing * L.Hs * .6, sx, b, sec);
             }
@@ -505,8 +516,11 @@ namespace Tock
             var by = y + L.H;
             if (p.ShowsDateRow)
             {
-                if (p.Digital) Seg14.Paths(t.DateText, L.Px, by + L.DateH - L.DateSegH, L.DateSegH, p.DateAppLang, date, dateOff, date);
+                var dk = string.Join("|", t.DateText, p.Digital, p.DateAppLang.Id, L.Fs, by, L.DateH);
+                if (dk == dateKey) { date = dateLit; dateOff = dateOffCached; }
+                else if (p.Digital) Seg14.Paths(t.DateText, L.Px, by + L.DateH - L.DateSegH, L.DateSegH, p.DateAppLang, date, dateOff, date);
                 else date.Children.Add(Glyphs.Moved(Glyphs.Make(t.DateText, Math.Round(L.Fs * .3), FontWeights.Medium, p.DateAppLang).Geo, L.Px, by + L.Fs * .34 + 4));
+                dateKey = dk; dateLit = date; dateOffCached = dateOff;
                 by += L.DateH;
             }
             if (p.Progress) Progress(p, t, L, by, prog, progOff, progGhost, sec);
@@ -514,7 +528,7 @@ namespace Tock
             var dateColor = th.Glow && p.Digital ? th.Fg : th.Date;
             var dateOpacity = th.Glow && p.Digital ? .85 : 1;
             Brush bFg = th.Fg.Brush(), bSec = th.Sec.Brush();
-            foreach (var g in new[] { fg, fgOff, sec, secOff, amOff, amPlain, date, dateOff, prog, progOff, progGhost, colonDim }) g.Freeze();
+            foreach (var g in new[] { fg, fgOff, sec, secOff, amOff, amPlain, date, dateOff, prog, progOff, progGhost, colonDim, colon }) if (!g.IsFrozen) g.Freeze();
 
             main.Draw = dc =>
             {
@@ -527,29 +541,29 @@ namespace Tock
                 dc.DrawGeometry(th.Fg.Alpha(.2).Brush(), null, colonDim);
                 dc.DrawGeometry(bSec, null, amPlain);
                 dc.DrawGeometry(bFg, null, fg);
+                dc.DrawGeometry(bFg, null, colon);
                 dc.DrawGeometry(bSec, null, sec);
                 dc.DrawGeometry(dateColor.Alpha(dateOpacity).Brush(), null, date);
                 dc.DrawGeometry(bFg, null, prog);
             };
 
             glows.Clip = Chrome ? new RectangleGeometry(rect, L.Radius, L.Radius) : null;
-            if (neon > 0)
+            // 빛은 부분별로 나눠, 초가 바뀌면 초만, 콜론이 깜빡이면 콜론만 다시 흐리게 계산한다
+            var look = string.Join("|", neon, p.ThemeName, p.Digital, p.LetterSpacing, p.ShowsDateRow, p.Progress, L.Width, L.Height, L.AmPmW, L.Fs);
+            void Glow(int i, string key, double sigma, double wideA, double nearA, params (Geometry g, Color c)[] parts)
             {
-                double ra = Math.Max(L.H * .09, 1.5), rb = Math.Max(L.Hs * .09, 1.5);
-                ambient.Set(L.Width, L.Height, L.H * .75, dc => dc.DrawRoundedRectangle(th.Fg.Alpha(Math.Min(.35, .11 * neon)).Brush(), null, lit, L.H * .3, L.H * .3));
-                void Small(DrawingContext dc, double a)
-                {
-                    dc.DrawGeometry(th.Sec.Alpha(a).Brush(), null, sec);
-                    dc.DrawGeometry(th.Fg.Alpha(a).Brush(), null, prog);
-                    if (p.Digital) dc.DrawGeometry(dateColor.Alpha(a).Brush(), null, date);
-                }
-                double wide = Math.Min(.95, .45 * neon), near = Math.Min(.9, .6 * neon);
-                wideA.Set(L.Width, L.Height, ra * (2.5 + 1.5 * neon), dc => dc.DrawGeometry(th.Fg.Alpha(wide).Brush(), null, fg));
-                wideB.Set(L.Width, L.Height, rb * (2.5 + 1.5 * neon), dc => Small(dc, wide));
-                nearA.Set(L.Width, L.Height, ra * (.7 + .3 * neon), dc => dc.DrawGeometry(th.Fg.Alpha(near).Brush(), null, fg));
-                nearB.Set(L.Width, L.Height, rb * (.7 + .3 * neon), dc => Small(dc, near));
+                var area = Rect.Empty;
+                foreach (var q in parts) area.Union(q.g.Bounds);
+                Action<DrawingContext> Paint(double a) => dc => { foreach (var q in parts) dc.DrawGeometry(q.c.Alpha(a).Brush(), null, q.g); };
+                wide[i].Set(look + "|" + key, area, sigma * (2.5 + 1.5 * neon), neon > 0 ? Paint(wideA) : null);
+                near[i].Set(look + "|" + key, area, sigma * (.7 + .3 * neon), neon > 0 ? Paint(nearA) : null);
             }
-            else foreach (var g in new[] { ambient, wideA, wideB, nearA, nearB }) g.Set(0, 0, 0, null);
+            double ra = Math.Max(L.H * .09, 1.5), rb = Math.Max(L.Hs * .09, 1.5), wa = Math.Min(.95, .45 * neon), na = Math.Min(.9, .6 * neon);
+            ambient.Set(look, lit, L.H * .75, neon > 0 ? dc => dc.DrawRoundedRectangle(th.Fg.Alpha(Math.Min(.35, .11 * neon)).Brush(), null, lit, L.H * .3, L.H * .3) : (Action<DrawingContext>)null);
+            Glow(0, hm + string.Join("/", t.AmPm) + t.IsPm, ra, wa, na, (fg, th.Fg));
+            Glow(1, t.ColonOn ? "on" : "off", ra, wa, na, (colon, th.Fg));
+            Glow(2, p.Seconds ? t.Second : "", rb, wa, na, (sec, th.Sec));
+            Glow(3, t.DateText + dateKey + (p.Progress ? Math.Round(t.DayFraction * 1000).ToString() : ""), rb, wa, na, (p.Digital ? date : Geometry.Empty, dateColor), (prog, th.Fg));
 
             back.InvalidateVisual(); main.InvalidateVisual();
         }
