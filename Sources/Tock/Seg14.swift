@@ -43,7 +43,20 @@ enum Seg14 {
         return out
     }
 
-    static func fallbackFont(h: CGFloat) -> NSFont { TextPath.pretendard(capHeight: h * 0.80, weight: .medium) }
+    /// 한글 글자 몸통(월·일 등)의 실제 윤곽 높이가 세그먼트 높이와 같아지도록 맞춘 Pretendard.
+    /// 반환: 글꼴과, 글자 몸통이 세그먼트와 같은 위아래에 오도록 하는 베이스라인 위치(윗변 기준).
+    private static var hangulBox: CGRect = {
+        let (p, _) = TextPath.make("월일가", font: Fonts.pretendard(100, weight: .medium))
+        return p.boundingBoxOfPath   // 베이스라인 y=0, 아래쪽 +
+    }()
+    static func fallback(h: CGFloat) -> (font: NSFont, baseline: CGFloat) {
+        let box = hangulBox
+        let size = max(1, 100 * h / max(box.height, 1))
+        let scale = size / 100
+        // 글자 몸통 윗변(box.minY)이 세그먼트 윗변(0)에 오도록
+        return (Fonts.pretendard(size, weight: .medium), -box.minY * scale)
+    }
+    static func fallbackFont(h: CGFloat) -> NSFont { fallback(h: h).font }
 
     static func width(_ s: String, h: CGFloat) -> CGFloat {
         var x: CGFloat = 0
@@ -112,8 +125,9 @@ enum Seg14 {
             case .space:
                 cx += h * space
             case .text(let s):
-                let (p, tw) = TextPath.make(s, font: fallbackFont(h: h))
-                text.addPath(Path(p).offsetBy(dx: cx + h * 0.02, dy: y + h))
+                let fb = fallback(h: h)
+                let (p, tw) = TextPath.make(s, font: fb.font)
+                text.addPath(Path(p).offsetBy(dx: cx + h * 0.02, dy: y + fb.baseline))
                 cx += tw + h * 0.12
             }
         }
