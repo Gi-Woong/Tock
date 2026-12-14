@@ -5,8 +5,10 @@ cd "$(dirname "$0")/.."
 VERSION="${VERSION:-0.1.0}"
 APP="build/Tock.app"
 
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/Tock"
+# Apple Silicon + Intel 유니버설 바이너리
+ARCHS=(--arch arm64 --arch x86_64)
+swift build -c release "${ARCHS[@]}"
+BIN="$(swift build -c release "${ARCHS[@]}" --show-bin-path)/Tock"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -47,4 +49,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 codesign --force --deep --sign - "$APP"
+# 배포용 zip (ditto 는 확장 속성·서명을 보존)
+ditto -c -k --keepParent "$APP" "build/Tock-${VERSION}.zip"
 echo "만들었음: $(pwd)/$APP"
+echo "배포 파일: $(pwd)/build/Tock-${VERSION}.zip"
