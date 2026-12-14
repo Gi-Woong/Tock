@@ -1,0 +1,248 @@
+import AppKit
+import Combine
+import SwiftUI
+
+// MARK: - Colors
+
+extension Color {
+    init(hex: UInt32, opacity: Double = 1) {
+        self.init(.sRGB,
+                  red: Double((hex >> 16) & 0xFF) / 255,
+                  green: Double((hex >> 8) & 0xFF) / 255,
+                  blue: Double(hex & 0xFF) / 255,
+                  opacity: opacity)
+    }
+}
+
+// MARK: - Theme
+
+struct Theme {
+    let bg: Color
+    let stroke: Color
+    let strokeOpacity: Double
+    let fg: Color
+    let sec: Color
+    let date: Color
+    let ghost: Double
+    let glow: Bool
+    let isLight: Bool
+}
+
+enum ThemeID: String, CaseIterable, Identifiable {
+    case redLED = "Red LED", graphite = "Graphite", paper = "Paper", amber = "Amber"
+    var id: String { rawValue }
+
+    /// 꺼진 세그먼트(뒤에 비치는 8) 진하기는 사용자 설정(ghostScale)을 곱해서 적용
+    var theme: Theme {
+        let t = baseTheme
+        let g = min(0.6, t.ghost * Prefs.shared.ghostScale)
+        return Theme(bg: t.bg, stroke: t.stroke, strokeOpacity: t.strokeOpacity, fg: t.fg, sec: t.sec,
+                     date: t.date, ghost: g, glow: t.glow, isLight: t.isLight)
+    }
+
+    var baseTheme: Theme {
+        switch self {
+        case .redLED:
+            return Theme(bg: Color(hex: 0x070707), stroke: .white, strokeOpacity: 0.08, fg: Color(hex: 0xFF2A1F),
+                         sec: Color(hex: 0xFF2A1F), date: Color(hex: 0xB23A33), ghost: 0.14, glow: true, isLight: false)
+        case .graphite:
+            return Theme(bg: Color(hex: 0x1C1C1E), stroke: .white, strokeOpacity: 0.10, fg: Color(hex: 0xF5F5F7),
+                         sec: Color(hex: 0xA1A1A6), date: Color(hex: 0xA1A1A6), ghost: 0.05, glow: false, isLight: false)
+        case .paper:
+            return Theme(bg: .white, stroke: .black, strokeOpacity: 0.08, fg: Color(hex: 0x1D1D1F),
+                         sec: Color(hex: 0x6E6E73), date: Color(hex: 0x6E6E73), ghost: 0.05, glow: false, isLight: true)
+        case .amber:
+            return Theme(bg: Color(hex: 0x17130A), stroke: Color(hex: 0xFFB020), strokeOpacity: 0.22, fg: Color(hex: 0xFFB020),
+                         sec: Color(hex: 0xFFB020), date: Color(hex: 0xB98A2A), ghost: 0.12, glow: true, isLight: false)
+        }
+    }
+}
+
+enum Face: String, CaseIterable, Identifiable {
+    case digital, pretendard
+    var id: String { rawValue }
+    var label: String { self == .digital ? "디지털" : "Pretendard" }
+}
+
+enum ClockSize: String, CaseIterable, Identifiable {
+    case S, M, L
+    var id: String { rawValue }
+    var fontSize: Double {
+        switch self { case .S: return 24; case .M: return 40; case .L: return 64 }
+    }
+}
+
+enum HourMode: String, CaseIterable, Identifiable {
+    case h12, h24
+    var id: String { rawValue }
+}
+
+enum AmPmStyle: String, CaseIterable, Identifiable {
+    case en, ko
+    var id: String { rawValue }
+}
+
+/// 날짜 형식
+enum DateStyle: String, CaseIterable, Identifiable {
+    case monthDay, ymdSlash, mdySlash, dmySlash, ymdDash, ymdDot, mdSlash
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .monthDay: return "월 일 (글자)"
+        case .ymdSlash: return "YYYY/MM/DD"
+        case .mdySlash: return "MM/DD/YYYY"
+        case .dmySlash: return "DD/MM/YYYY"
+        case .ymdDash: return "YYYY-MM-DD"
+        case .ymdDot: return "YYYY.MM.DD"
+        case .mdSlash: return "MM/DD"
+        }
+    }
+    var pattern: String? {
+        switch self {
+        case .monthDay: return nil
+        case .ymdSlash: return "yyyy/MM/dd"
+        case .mdySlash: return "MM/dd/yyyy"
+        case .dmySlash: return "dd/MM/yyyy"
+        case .ymdDash: return "yyyy-MM-dd"
+        case .ymdDot: return "yyyy.MM.dd"
+        case .mdSlash: return "MM/dd"
+        }
+    }
+}
+
+/// 날짜·요일 언어: 영문(MON DEC 14) / 한글(12월 14일 (월))
+enum DateLang: String, CaseIterable, Identifiable {
+    case en, ko
+    var id: String { rawValue }
+}
+
+// MARK: - Preferences (UserDefaults 영구 저장)
+
+final class Prefs: ObservableObject {
+    static let shared = Prefs()
+    private let d = UserDefaults.standard
+
+    private static func load<T>(_ key: String, _ def: T) -> T {
+        UserDefaults.standard.object(forKey: key) as? T ?? def
+    }
+    private static func loadEnum<T: RawRepresentable>(_ key: String, _ def: T) -> T where T.RawValue == String {
+        (UserDefaults.standard.string(forKey: key)).flatMap(T.init(rawValue:)) ?? def
+    }
+
+    @Published var clockVisible: Bool = load("clockVisible", true) { didSet { d.set(clockVisible, forKey: "clockVisible") } }
+    @Published var seconds: Bool = load("seconds", true) { didSet { d.set(seconds, forKey: "seconds") } }
+    @Published var showDate: Bool = load("showDate", false) { didSet { d.set(showDate, forKey: "showDate") } }
+    /// 자간: 숫자 사이 간격 조절(글자 높이 비율). 0 = 기본, -0.2(좁게) … +0.5(넓게)
+    @Published var letterSpacing: Double = load("letterSpacing", 0.0) { didSet { d.set(letterSpacing, forKey: "letterSpacing") } }
+    static let letterSpacingRange: ClosedRange<Double> = -0.2...0.5
+    /// 전체화면 시계 크기: 1.0 = 숫자가 화면 가장자리에 닿는 최대 크기
+    @Published var fullscreenScale: Double = load("fullscreenScale", 0.8) { didSet { d.set(fullscreenScale, forKey: "fullscreenScale") } }
+    static let fullscreenScaleRange: ClosedRange<Double> = 0.2...1.0
+    /// 꺼진 세그먼트 대비: 0 = 안 보임, 1 = 테마 기본, 3 = 진하게
+    @Published var ghostScale: Double = load("ghostScale", 1.0) { didSet { d.set(ghostScale, forKey: "ghostScale") } }
+    static let ghostScaleRange: ClosedRange<Double> = 0...3
+    /// 네온(빛 번짐) 강도: 0 = 끔, 1 = 기본, 2 = 최대
+    @Published var glowStrength: Double = load("glowStrength", 1.0) { didSet { d.set(glowStrength, forKey: "glowStrength") } }
+    static let glowStrengthRange: ClosedRange<Double> = 0...2
+    @Published var millis: Bool = load("millis", false) { didSet { d.set(millis, forKey: "millis") } }
+    @Published var dateStyle: DateStyle = loadEnum("dateStyle", .monthDay) { didSet { d.set(dateStyle.rawValue, forKey: "dateStyle") } }
+    @Published var showWeekday: Bool = load("showWeekday", true) { didSet { d.set(showWeekday, forKey: "showWeekday") } }
+    @Published var dateLang: DateLang = loadEnum("dateLang", .en) { didSet { d.set(dateLang.rawValue, forKey: "dateLang") } }
+    @Published var progress: Bool = load("progress", false) { didSet { d.set(progress, forKey: "progress") } }
+    @Published var blinkColon: Bool = load("blinkColon", true) { didSet { d.set(blinkColon, forKey: "blinkColon") } }
+    @Published var locked: Bool = load("locked", false) { didSet { d.set(locked, forKey: "locked") } }
+    @Published var snap: Bool = load("snap", true) { didSet { d.set(snap, forKey: "snap") } }
+    @Published var allSpaces: Bool = load("allSpaces", true) { didSet { d.set(allSpaces, forKey: "allSpaces") } }
+    @Published var hideInScreenShare: Bool = load("hideInScreenShare", true) { didSet { d.set(hideInScreenShare, forKey: "hideInScreenShare") } }
+    @Published var showMenuBarIcon: Bool = load("showMenuBarIcon", true) { didSet { d.set(showMenuBarIcon, forKey: "showMenuBarIcon") } }
+    @Published var opacity: Double = load("opacity", 0.94) { didSet { d.set(opacity, forKey: "opacity") } }
+    @Published var onboarded: Bool = load("onboarded", false) { didSet { d.set(onboarded, forKey: "onboarded") } }
+
+    @Published var theme: ThemeID = loadEnum("theme", .redLED) { didSet { d.set(theme.rawValue, forKey: "theme") } }
+    @Published var face: Face = loadEnum("face", .digital) { didSet { d.set(face.rawValue, forKey: "face") } }
+    /// 시계 글자 크기(pt). S/M/L 은 24/40/64 프리셋, 드래그·스크롤로 그 사이 아무 값이나 가능.
+    @Published var fontSize: Double = load("fontSize", loadEnum("size", ClockSize.M).fontSize) {
+        didSet { d.set(fontSize, forKey: "fontSize") }
+    }
+    static let fontSizeRange: ClosedRange<Double> = 16...1000   // 실제 최대는 화면 크기로 제한
+
+    /// 가장 가까운 프리셋(설정·메뉴 표시용). 대입하면 그 프리셋 크기로.
+    var size: ClockSize {
+        get { ClockSize.allCases.min(by: { abs($0.fontSize - fontSize) < abs($1.fontSize - fontSize) })! }
+        set { fontSize = newValue.fontSize }
+    }
+    @Published var hourMode: HourMode = loadEnum("hourMode", .h24) { didSet { d.set(hourMode.rawValue, forKey: "hourMode") } }
+    @Published var ampmStyle: AmPmStyle = loadEnum("ampmStyle", .en) { didSet { d.set(ampmStyle.rawValue, forKey: "ampmStyle") } }
+
+
+    /// 시계 창 왼쪽 위 모서리(화면 좌표). nil이면 기본 위치(우상단).
+    var savedTopLeft: CGPoint? {
+        get {
+            guard let x = d.object(forKey: "posX") as? Double, let y = d.object(forKey: "posY") as? Double else { return nil }
+            return CGPoint(x: x, y: y)
+        }
+        set {
+            if let p = newValue { d.set(Double(p.x), forKey: "posX"); d.set(Double(p.y), forKey: "posY") }
+            else { d.removeObject(forKey: "posX"); d.removeObject(forKey: "posY") }
+        }
+    }
+}
+
+// MARK: - Time
+
+struct ClockTime {
+    let hourText: String      // "14" / " 2" (디지털 12시간제) / "2" (Pretendard 12시간제)
+    let minuteText: String
+    let secondText: String    // "27" 또는 밀리초 표시 시 "27.483"
+    let ampm: String?         // "AM" / "PM" / "오전" / "오후"
+    let isPM: Bool
+    let dateText: String
+    let dayFraction: Double   // 0...1
+    let colonOn: Bool
+
+    init(date: Date, prefs: Prefs, reduceMotion: Bool) {
+        let cal = Calendar.current
+        let c = cal.dateComponents([.hour, .minute, .second, .nanosecond], from: date)
+        let h = c.hour ?? 0, m = c.minute ?? 0, s = c.second ?? 0
+        let frac = Double(c.nanosecond ?? 0) / 1_000_000_000
+        isPM = h >= 12
+        if prefs.hourMode == .h12 {
+            let h12 = h % 12 == 0 ? 12 : h % 12
+            hourText = prefs.face == .digital ? String(format: "%2d", h12) : "\(h12)"
+            let en = isPM ? "PM" : "AM", ko = isPM ? "오후" : "오전"
+            ampm = prefs.ampmStyle == .en ? en : ko
+        } else {
+            hourText = String(format: "%02d", h)
+            ampm = nil
+        }
+        minuteText = String(format: "%02d", m)
+        secondText = prefs.millis
+            ? String(format: "%02d.%03d", s, min(999, Int(frac * 1000)))
+            : String(format: "%02d", s)
+        dateText = ClockTime.formatDate(date, style: prefs.dateStyle, lang: prefs.dateLang,
+                                        weekday: prefs.showWeekday, digital: prefs.face == .digital)
+        dayFraction = (Double(h * 3600 + m * 60 + s) + frac) / 86400
+        colonOn = !prefs.blinkColon || reduceMotion || frac < 0.5
+    }
+
+    private static var formatters: [String: DateFormatter] = [:]
+    static func formatDate(_ date: Date, style: DateStyle, lang: DateLang, weekday: Bool, digital: Bool) -> String {
+        let key = "\(style.rawValue)|\(lang.rawValue)|\(weekday)|\(digital)"
+        let f = formatters[key] ?? {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: lang == .en ? "en_US_POSIX" : "ko_KR")
+            if let p = style.pattern {
+                // 숫자 형식: 요일은 영문이면 앞(MON 2026/12/14), 한글이면 뒤(2026/12/14 (월))
+                f.dateFormat = !weekday ? p : (lang == .en ? "EEE " + p : p + " (E)")
+            } else if lang == .en {
+                f.dateFormat = weekday ? (digital ? "EEE MMM d" : "EEE, MMM d") : "MMM d"
+            } else {
+                f.dateFormat = weekday ? "M월 d일 (E)" : "M월 d일"
+            }
+            formatters[key] = f
+            return f
+        }()
+        let s = f.string(from: date)
+        return digital && lang == .en ? s.uppercased() : s
+    }
+}
