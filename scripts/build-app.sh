@@ -1,8 +1,8 @@
 #!/bin/bash
-# Tock.app 만들기: 릴리스 빌드 → 앱 번들 조립 → 애드혹 서명
+# Tock.app 만들기: 릴리스 빌드 → 앱 번들 조립 → 애드혹 서명 → zip · dmg
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.2.0}"
 APP="build/Tock.app"
 
 # Apple Silicon + Intel 유니버설 바이너리
@@ -40,6 +40,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>1</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleDevelopmentRegion</key><string>ko</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>ko</string><string>en</string><string>ja</string><string>zh-Hans</string><string>zh-Hant</string>
+    <string>es</string><string>fr</string><string>de</string><string>it</string><string>pt-BR</string>
+    <string>ru</string><string>hi</string><string>th</string>
+  </array>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
@@ -51,5 +57,14 @@ PLIST
 codesign --force --deep --sign - "$APP"
 # 배포용 zip (ditto 는 확장 속성·서명을 보존)
 ditto -c -k --keepParent "$APP" "build/Tock-${VERSION}.zip"
+# 배포용 dmg: 앱과 응용 프로그램 폴더 바로가기
+DMG="build/Tock-${VERSION}.dmg"
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+ditto "$APP" "$STAGE/Tock.app"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -volname "Tock" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
+hdiutil verify "$DMG" >/dev/null 2>&1
 echo "만들었음: $(pwd)/$APP"
+echo "배포 파일: $(pwd)/$DMG"
 echo "배포 파일: $(pwd)/build/Tock-${VERSION}.zip"
