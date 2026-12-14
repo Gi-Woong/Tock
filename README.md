@@ -57,9 +57,24 @@ open build/Tock.app --args --fullscreen   # 전체화면 시계로 바로 시작
 
 개발 중에는 `swift build && .build/debug/Tock` 으로도 실행할 수 있습니다.
 
+## 설치
+
+[Releases](https://github.com/Gi-Woong/Tock/releases)에서 `Tock-x.y.z.zip`을 받아 압축을 풀고 `Tock.app`을 응용 프로그램 폴더로 옮기세요.
+Apple Silicon과 Intel Mac을 모두 지원합니다(macOS 14 이상).
+
+Apple 공증을 받지 않은 앱이라 처음 열 때 macOS가 실행을 막습니다. 다음 중 하나로 여세요.
+
+- Finder에서 `Tock.app`을 **우클릭 → 열기**, 또는 **시스템 설정 › 개인정보 보호 및 보안**에서 "그래도 열기"
+- 터미널: `xattr -dr com.apple.quarantine /Applications/Tock.app`
+
 ## 라이선스
 
-- 아이콘: [Framework7 Icons](https://github.com/framework7io/framework7-icons) — MIT
-- 서체: [Pretendard](https://github.com/orioncactus/pretendard) — SIL Open Font License 1.1
+Tock의 소스 코드는 [MIT License](LICENSE)로 배포됩니다.
 
-라이선스 전문은 `Resources/Licenses/`에 있습니다.
+함께 포함된 리소스는 각자의 라이선스를 따릅니다.
+
+- 서체: [Pretendard](https://github.com/orioncactus/pretendard) — SIL Open Font License 1.1
+- 아이콘: [Framework7 Icons](https://github.com/framework7io/framework7-icons) — MIT License
+
+라이선스 전문은 `Resources/Licenses/`에 있으며 앱 번들에도 함께 들어갑니다.
+시계 숫자(7·14-세그먼트)는 서체 파일이 아니라 이 프로젝트에서 직접 그린 도형입니다.
