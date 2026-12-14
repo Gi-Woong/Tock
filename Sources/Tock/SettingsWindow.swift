@@ -16,12 +16,11 @@ final class SettingsWindowController: NSWindowController {
         super.init(window: window)
         tabs.tabStyle = .toolbar
         tabs.canPropagateSelectedChildViewControllerTitle = true
-        add(GeneralSettings(prefs: prefs), { L("일반") }, F7.image("gear_alt", size: 20))
-        add(RegionSettings(prefs: prefs), { L("언어 및 지역") }, NSImage(systemSymbolName: "globe", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 18, weight: .regular)))
-        add(AppearanceSettings(prefs: prefs), { L("외관") }, F7.image("paintbrush", size: 20))
-        add(ShortcutSettings(prefs: prefs), { L("단축키") }, F7.image("keyboard", size: 20))
-        add(AboutView(prefs: prefs), { L("정보") }, F7.image("info_circle", size: 20))
+        add(GeneralSettings(prefs: prefs), { L("일반") }, F7.tabImage("gear_alt"))
+        add(RegionSettings(prefs: prefs), { L("언어 및 지역") }, F7.tabImage("globe"))
+        add(AppearanceSettings(prefs: prefs), { L("외관") }, F7.tabImage("paintbrush"))
+        add(ShortcutSettings(prefs: prefs), { L("단축키") }, F7.tabImage("keyboard"))
+        add(AboutView(prefs: prefs), { L("정보") }, F7.tabImage("info_circle"))
         langWatch = prefs.$appLang.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.relabel() }
         window.contentViewController = tabs
         window.center()

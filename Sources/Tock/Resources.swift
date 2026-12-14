@@ -82,6 +82,26 @@ enum F7 {
         img.isTemplate = template
         return img
     }
+
+    /// 설정 탭용 아이콘. 글리프마다 다른 여백을 빼고 실제 윤곽을 같은 크기로 맞춤
+    /// (높이 20pt, 키보드처럼 가로로 긴 것은 폭 25pt 까지). 그림 상자는 모두 28×24 로 같다.
+    static func tabImage(_ name: String) -> NSImage? {
+        guard let p = path(name) else { return nil }
+        let bb = p.boundingBoxOfPath
+        let k = min(20 / bb.height, 25 / bb.width)
+        let img = NSImage(size: NSSize(width: 28, height: 24), flipped: true) { rect in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            ctx.translateBy(x: rect.midX, y: rect.midY)
+            ctx.scaleBy(x: k, y: k)
+            ctx.translateBy(x: -bb.midX, y: -bb.midY)
+            ctx.addPath(p)
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.fillPath()
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }
 }
 
 /// SwiftUI 아이콘 뷰
