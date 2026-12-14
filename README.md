@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/header.png" alt="Tock — 항상 위에 떠 있는 macOS 디지털 LED 시계" width="100%"></p>
+
 # Tock
 
 항상 모든 창 위에 떠 있는 macOS 디지털 시계.
@@ -26,6 +28,22 @@
 | 우클릭 | 빠른 설정 메뉴 |
 
 전역 단축키: `⌥⌘T` 시계 표시/숨기기 · `⌥⌘S` 초 · `⌥⌘L` 위치 고정(클릭 통과) · `⌥⌘P` 진행률 · `⌥⌘F` 전체화면
+
+## 사용한 기술
+
+| 영역 | 기술 |
+| --- | --- |
+| 언어 · 빌드 | Swift 5.9, Swift Package Manager, 셸 스크립트로 `.app` 번들 조립 (`iconutil`, `codesign` 애드혹 서명) |
+| UI | **SwiftUI** — `Canvas`(세그먼트·네온 직접 그리기), `TimelineView`(초·밀리초 갱신), `Form` 설정 화면 |
+| 창 · 시스템 | **AppKit** — `NSPanel`(테두리 없는 항상 위 창, 모든 Space 표시, 화면 공유 제외), `NSStatusItem`(메뉴 막대), `NSHostingView`, `NSTabViewController`(설정 탭), `NSEvent` 모니터·트래킹 영역(드래그·크기 조절·호버) |
+| 전역 단축키 | **Carbon** `RegisterEventHotKey` (손쉬운 사용 권한 불필요) |
+| 로그인 시 실행 | **ServiceManagement** `SMAppService` |
+| 글자 · 아이콘 | **Core Text** — 글리프를 경로로 변환해 Pretendard 숫자와 Framework7 아이콘을 정확한 위치에 그림 |
+| 상태 저장 | `ObservableObject` + Combine, `UserDefaults` |
+| 디자인 | 기획 · 디자인 시스템 · 하이파이 와이어프레임 · README 헤더를 Python으로 생성한 SVG로 제작 |
+| 리소스 | [Pretendard](https://github.com/orioncactus/pretendard) 서체, [Framework7 Icons](https://github.com/framework7io/framework7-icons) |
+
+7-세그먼트(시각)·14-세그먼트(날짜) 숫자는 서체가 아니라 다각형·선을 직접 그려서, 획 두께·기울기·꺼진 세그먼트·자간·네온을 자유롭게 조절합니다.
 
 ## 빌드
 
