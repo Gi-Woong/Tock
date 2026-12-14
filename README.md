@@ -10,8 +10,11 @@
 - **플로팅 시계**: 모든 창 위·모든 데스크톱(Space)에 표시, 화면 공유·녹화에서 숨기기
 - **숫자 스타일**: 7-세그먼트 디지털 / Pretendard
 - **테마**: Red LED · Graphite · Paper · Amber
-- **표시 옵션**: 초 · 밀리초 · AM/PM(오전/오후) · 콜론 깜빡임 · 하루 진행률 바
-- **날짜·요일**: 14-세그먼트 영문(`MON DEC 14`) 또는 한글(`12월 14일 (월)`, 한글은 Pretendard로 대체),
+- **표시 옵션**: 초 · 밀리초 · AM/PM(언어별 표기) · 콜론 깜빡임 · 하루 진행률 바
+- **13개 언어**: 한국어 · English · 日本語 · 简体中文 · 繁體中文 · Español · Français · Deutsch · Italiano · Português (Brasil) · Русский · हिन्दी · ไทย
+  (앱 언어와 날짜 언어를 따로 지정 가능)
+- **국가별 시간대**: 30여 개 나라의 시간대 선택, 다른 시간대면 도시 코드(`NYC`, `TYO` …) 표시
+- **날짜·요일**: 라틴 문자와 숫자는 14-세그먼트(`MON DEC 14`), 한글·한자·키릴·데바나가리·태국 문자는 일반 서체로 세그먼트와 같은 높이에 맞춰 표시,
   형식 선택(`YYYY/MM/DD`, `MM/DD/YYYY`, `DD/MM/YYYY`, `YYYY-MM-DD`, `YYYY.MM.DD`, `MM/DD`)
 - **외관 조절**: 크기 · 불투명도 · 자간 · 꺼진 세그먼트 대비 · 네온 강도
 - **전체화면 시계**: 초록 버튼 또는 `⌥⌘F`, `⌘+` / `⌘−` / `⌘0`으로 크기 조절, `Esc`로 복귀
@@ -50,7 +53,7 @@
 macOS 14 이상, Xcode(Swift 5.9+) 필요.
 
 ```sh
-./scripts/build-app.sh          # build/Tock.app 생성 (애드혹 서명)
+./scripts/build-app.sh          # build/Tock.app 과 배포용 dmg·zip 생성 (애드혹 서명)
 open build/Tock.app
 open build/Tock.app --args --fullscreen   # 전체화면 시계로 바로 시작
 ```
@@ -59,12 +62,12 @@ open build/Tock.app --args --fullscreen   # 전체화면 시계로 바로 시작
 
 ## 설치
 
-[Releases](https://github.com/Gi-Woong/Tock/releases)에서 `Tock-x.y.z.zip`을 받아 압축을 풀고 `Tock.app`을 응용 프로그램 폴더로 옮기세요.
+[Releases](https://github.com/Gi-Woong/Tock/releases)에서 `Tock-x.y.z.dmg`를 받아 열고 `Tock.app`을 `Applications` 폴더로 끌어다 놓으세요. (zip도 함께 제공합니다.)
 Apple Silicon과 Intel Mac을 모두 지원합니다(macOS 14 이상).
 
 Apple 공증을 받지 않은 앱이라 처음 열 때 macOS가 실행을 막습니다. 다음 중 하나로 여세요.
 
-- Finder에서 `Tock.app`을 **우클릭 → 열기**, 또는 **시스템 설정 › 개인정보 보호 및 보안**에서 "그래도 열기"
+- 한 번 실행해 본 뒤 **시스템 설정 › 개인정보 보호 및 보안**에서 "그래도 열기"
 - 터미널: `xattr -dr com.apple.quarantine /Applications/Tock.app`
 
 ## 라이선스
