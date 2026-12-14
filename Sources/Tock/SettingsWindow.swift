@@ -46,87 +46,108 @@ struct GeneralSettings: View {
     @ObservedObject var prefs: Prefs
     @State private var login = AppController.launchAtLogin
 
+    private var use24h: Binding<Bool> {
+        Binding(get: { prefs.hourMode == .h24 }, set: { prefs.hourMode = $0 ? .h24 : .h12 })
+    }
+
     var body: some View {
         Form {
-            Section("시작") {
-                Toggle("로그인 시 자동 실행", isOn: $login)
+            Section {
+                Toggle("로그인 시 열기", isOn: $login)
                     .onChange(of: login) { _, v in AppController.launchAtLogin = v; login = AppController.launchAtLogin }
-                Toggle(isOn: $prefs.showMenuBarIcon) {
-                    Text("메뉴 막대에 아이콘 표시")
-                    Text("끄면 ⌥⌘T 또는 앱을 다시 열어 설정에 접근")
-                }
+                Toggle("메뉴 막대에 표시", isOn: $prefs.showMenuBarIcon)
+            } footer: {
+                SettingsFooter("메뉴 막대 아이콘을 끄면 ⌥⌘T로 시계를 켜고, 앱을 다시 열어 설정에 들어갈 수 있습니다.")
             }
-            Section("시계") {
-                Picker("시간 형식", selection: $prefs.hourMode) {
-                    Text("AM/PM").tag(HourMode.h12)
-                    Text("24시간").tag(HourMode.h24)
-                }
-                .pickerStyle(.segmented).fixedSize()
+
+            Section("시간") {
+                Toggle("24시간제", isOn: use24h)
                 if prefs.hourMode == .h12 {
-                    Picker(selection: $prefs.ampmStyle) {
-                        Text("AM/PM").tag(AmPmStyle.en)
-                        Text("오전/오후").tag(AmPmStyle.ko)
-                    } label: {
-                        Text("AM/PM 표기")
-                        Text("12시간제일 때만 표시")
+                    Picker("오전/오후 표기", selection: $prefs.ampmStyle) {
+                        Text("AM / PM").tag(AmPmStyle.en)
+                        Text("오전 / 오후").tag(AmPmStyle.ko)
                     }
-                    .pickerStyle(.segmented).fixedSize()
                 }
-                Toggle(isOn: $prefs.seconds) {
-                    Text("초 단위 표시")
-                    Text("티켓팅·수강신청처럼 초가 중요할 때")
-                }
+                Toggle("초 표시", isOn: $prefs.seconds)
                 if prefs.seconds {
-                    Toggle(isOn: $prefs.millis) {
-                        Text("밀리초 표시")
-                        Text("초 뒤에 .000 까지 표시 (화면을 더 자주 그림)")
-                    }
+                    Toggle("밀리초 표시", isOn: $prefs.millis)
                 }
-                Toggle("날짜·요일 표시", isOn: $prefs.showDate)
+                Toggle("콜론 깜빡임", isOn: $prefs.blinkColon)
+                Toggle("하루 진행률", isOn: $prefs.progress)
+            }
+
+            Section {
+                Toggle("날짜 표시", isOn: $prefs.showDate)
                 if prefs.showDate {
-                    LabeledContent {
-                        HStack(spacing: 12) {
-                            DatePreview(prefs: prefs, style: prefs.dateStyle)
-                            Picker("", selection: $prefs.dateStyle) {
-                                ForEach(DateStyle.allCases) { st in
-                                    Text("\(st.label)    \(ClockTime.formatDate(Date(), style: st, lang: prefs.dateLang, weekday: prefs.showWeekday, digital: false))").tag(st)
-                                }
-                            }
-                            .labelsHidden().fixedSize()
+                    Picker("형식", selection: $prefs.dateStyle) {
+                        ForEach(DateStyle.allCases) { st in
+                            Text(st.label).tag(st)
                         }
-                    } label: {
-                        Text("날짜 형식")
                     }
-                    Picker(selection: $prefs.dateLang) {
+                    Picker("언어", selection: $prefs.dateLang) {
                         Text("English").tag(DateLang.en)
-                        Text("한글").tag(DateLang.ko)
-                    } label: {
-                        Text("요일·월 표기")
-                        Text("디지털 숫자 스타일에서는 영문·숫자를 세그먼트로, 한글은 Pretendard 로 표시")
+                        Text("한국어").tag(DateLang.ko)
                     }
-                    .pickerStyle(.segmented).fixedSize()
                     Toggle("요일 표시", isOn: $prefs.showWeekday)
+                    LabeledContent("미리보기") {
+                        DatePreview(prefs: prefs, style: prefs.dateStyle)
+                    }
                 }
-                Toggle(isOn: $prefs.blinkColon) {
-                    Text("콜론 깜빡임")
-                    Text("1초마다 : 가 켜졌다 꺼짐 (동작 줄이기를 켜면 고정)")
-                }
-                Toggle(isOn: $prefs.progress) {
-                    Text("하루 진행률 바")
-                    Text("오늘이 몇 % 지났는지 시계 아래에 표시")
+            } header: {
+                Text("날짜")
+            } footer: {
+                if prefs.showDate {
+                    SettingsFooter("디지털 숫자 스타일에서는 영문과 숫자를 세그먼트로, 한글은 Pretendard로 표시합니다.")
                 }
             }
-            Section("표시") {
-                Toggle("모든 데스크톱(Space)에 표시", isOn: $prefs.allSpaces)
-                Toggle(isOn: $prefs.hideInScreenShare) {
-                    Text("화면 공유 · 녹화에서 숨기기")
-                    Text("발표·화상회의 화면에 시계가 나오지 않음")
-                }
+
+            Section {
+                Toggle("모든 데스크탑에 표시", isOn: $prefs.allSpaces)
+                Toggle("화면 공유 및 녹화에서 가리기", isOn: $prefs.hideInScreenShare)
+            } header: {
+                Text("표시")
+            } footer: {
+                SettingsFooter("화면 공유·녹화·스크린샷에 시계가 나오지 않습니다.")
             }
         }
         .formStyle(.grouped)
         .scrollDisabled(true)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// 섹션 아래 설명 (시스템 설정처럼 작은 회색 글씨)
+struct SettingsFooter: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// 값 라벨이 붙은 슬라이더 행
+struct SliderRow: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var step: Double? = nil
+    let minLabel: String
+    let maxLabel: String
+    var valueText: String? = nil
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack(spacing: 8) {
+                // step 을 주면 눈금이 생기므로, 값 반올림으로 단계를 맞춤
+                Slider(value: Binding(get: { value }, set: { v in
+                    value = step.map { (v / $0).rounded() * $0 } ?? v
+                }), in: range) { EmptyView() }
+                    minimumValueLabel: { Text(minLabel) } maximumValueLabel: { Text(maxLabel) }
+                .font(.caption).foregroundStyle(.secondary)
+                .frame(width: 230)
+                Text(valueText ?? "").monospacedDigit().foregroundStyle(.secondary).frame(width: 46, alignment: .trailing)
+            }
+        }
     }
 }
 
@@ -162,6 +183,10 @@ struct DatePreview: View {
 struct AppearanceSettings: View {
     @ObservedObject var prefs: Prefs
 
+    private var isDefault: Bool {
+        prefs.glowStrength == 1 && prefs.ghostScale == 1 && prefs.letterSpacing == 0 && abs(prefs.opacity - 0.94) < 0.005
+    }
+
     var body: some View {
         Form {
             Section {
@@ -174,12 +199,7 @@ struct AppearanceSettings: View {
                     )
                     .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
             }
-            Section("숫자 스타일") {
-                Picker("숫자", selection: $prefs.face) {
-                    ForEach(Face.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented).fixedSize()
-            }
+
             Section("테마") {
                 HStack(spacing: 10) {
                     ForEach(ThemeID.allCases) { id in
@@ -187,62 +207,42 @@ struct AppearanceSettings: View {
                             .onTapGesture { prefs.theme = id }
                     }
                 }
+                Picker("숫자 스타일", selection: $prefs.face) {
+                    ForEach(Face.allCases) { Text($0.label).tag($0) }
+                }
             }
+
             Section {
-                LabeledContent("크기") {
-                    HStack {
-                        Slider(value: $prefs.fontSize, in: Prefs.fontSizeRange).frame(width: 150)
-                        Text("\(Int(prefs.fontSize))pt").monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
-                        Picker("", selection: $prefs.size) {
-                            ForEach(ClockSize.allCases) { Text($0.rawValue).tag($0) }
-                        }
-                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                SliderRow(title: "크기", value: $prefs.fontSize, range: Prefs.fontSizeRange.lowerBound...200,
+                          minLabel: "작게", maxLabel: "크게", valueText: "\(Int(prefs.fontSize))pt")
+                SliderRow(title: "불투명도", value: $prefs.opacity, range: 0.2...1,
+                          minLabel: "투명", maxLabel: "불투명", valueText: "\(Int((prefs.opacity * 100).rounded()))%")
+                Toggle("화면 가장자리에 붙이기", isOn: $prefs.snap)
+            } header: {
+                Text("크기 및 위치")
+            } footer: {
+                SettingsFooter("시계의 모서리나 가장자리를 드래그해도 크기를 바꿀 수 있습니다.")
+            }
+
+            Section {
+                SliderRow(title: "네온", value: $prefs.glowStrength, range: Prefs.glowStrengthRange, step: 0.1,
+                          minLabel: "끔", maxLabel: "강하게", valueText: "\(Int((prefs.glowStrength * 100).rounded()))%")
+                SliderRow(title: "꺼진 세그먼트", value: $prefs.ghostScale, range: Prefs.ghostScaleRange, step: 0.1,
+                          minLabel: "숨김", maxLabel: "진하게", valueText: "\(Int((prefs.ghostScale * 100).rounded()))%")
+                SliderRow(title: "자간", value: $prefs.letterSpacing, range: Prefs.letterSpacingRange, step: 0.02,
+                          minLabel: "좁게", maxLabel: "넓게",
+                          valueText: prefs.letterSpacing == 0 ? "0" : String(format: "%+d", Int((prefs.letterSpacing * 100).rounded())))
+                HStack {
+                    Spacer()
+                    Button("기본값으로 되돌리기") {
+                        prefs.glowStrength = 1; prefs.ghostScale = 1; prefs.letterSpacing = 0; prefs.opacity = 0.94
                     }
+                    .disabled(isDefault)
                 }
-                Text("시계 모서리·가장자리를 드래그해도 크기를 바꿀 수 있어요").font(.caption).foregroundStyle(.secondary)
-                LabeledContent("불투명도") {
-                    HStack {
-                        Slider(value: $prefs.opacity, in: 0.2...1).frame(width: 180)
-                        Text("\(Int(prefs.opacity * 100))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
-                    }
-                }
-                LabeledContent {
-                    HStack {
-                        Text("끔").font(.caption).foregroundStyle(.secondary)
-                        Slider(value: $prefs.glowStrength, in: Prefs.glowStrengthRange, step: 0.1).frame(width: 150)
-                        Text("강하게").font(.caption).foregroundStyle(.secondary)
-                        Button("기본") { prefs.glowStrength = 1 }
-                            .controlSize(.small)
-                            .disabled(prefs.glowStrength == 1)
-                    }
-                } label: {
-                    Text("네온 (빛 번짐)")
-                    Text("숫자 주변으로 번지는 빛과 패널을 비추는 주변광")
-                }
-                LabeledContent {
-                    HStack {
-                        Text("숨김").font(.caption).foregroundStyle(.secondary)
-                        Slider(value: $prefs.ghostScale, in: Prefs.ghostScaleRange, step: 0.1).frame(width: 150)
-                        Text("진하게").font(.caption).foregroundStyle(.secondary)
-                        Button("기본") { prefs.ghostScale = 1 }
-                            .controlSize(.small)
-                            .disabled(prefs.ghostScale == 1)
-                    }
-                } label: {
-                    Text("꺼진 세그먼트 대비")
-                    Text("숫자 뒤에 희미하게 비치는 8 모양 (디지털 스타일)")
-                }
-                LabeledContent("자간") {
-                    HStack {
-                        Text("좁게").font(.caption).foregroundStyle(.secondary)
-                        Slider(value: $prefs.letterSpacing, in: Prefs.letterSpacingRange, step: 0.02).frame(width: 150)
-                        Text("넓게").font(.caption).foregroundStyle(.secondary)
-                        Button("기본") { prefs.letterSpacing = 0 }
-                            .controlSize(.small)
-                            .disabled(prefs.letterSpacing == 0)
-                    }
-                }
-                Toggle("화면 모서리에 스냅", isOn: $prefs.snap)
+            } header: {
+                Text("디스플레이 효과")
+            } footer: {
+                SettingsFooter("네온은 숫자 주변으로 번지는 빛, 꺼진 세그먼트는 숫자 뒤에 희미하게 비치는 8 모양의 진하기입니다.")
             }
         }
         .formStyle(.grouped)
