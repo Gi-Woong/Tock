@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- .NET Framework 4.8 은 Windows 10·11 에 기본 포함이라 런타임 설치 없이 exe 하나로 실행된다. XAML 없이 코드만 써서 맥에서도 빌드된다. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>Tock</AssemblyName>
+    <RootNamespace>Tock</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Version>0.3.0</Version>
+    <Product>Tock</Product>
+    <Company>Gi-Woong</Company>
+    <AssemblyTitle>Tock</AssemblyTitle>
+    <Copyright>Copyright (c) 2026 Gi-Woong. MIT License.</Copyright>
+    <ApplicationIcon>Tock.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateSupportedRuntime>true</GenerateSupportedRuntime>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Data/*.tsv" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../Resources/Fonts/Pretendard-*.otf" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Tock.ico" LogicalName="Tock.ico" />
+    <EmbeddedResource Include="../Resources/Icon/icon-1024.png" LogicalName="icon.png" />
+  </ItemGroup>
+</Project>

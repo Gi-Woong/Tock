@@ -1,0 +1,367 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Microsoft.Win32;
+
+namespace Tock
+{
+    static class Startup
+    {
+        const string Key = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        static string Command => "\"" + Assembly.GetExecutingAssembly().Location + "\"";
+        public static bool On
+        {
+            get { using (var k = Registry.CurrentUser.OpenSubKey(Key)) return k?.GetValue("Tock") as string == Command; }
+            set
+            {
+                using (var k = Registry.CurrentUser.CreateSubKey(Key))
+                    if (value) k.SetValue("Tock", Command); else k.DeleteValue("Tock", false);
+            }
+        }
+    }
+
+    sealed class SettingsWindow : Window
+    {
+        readonly Prefs p = Prefs.I;
+        readonly StackPanel nav = new StackPanel { Margin = new Thickness(10, 14, 10, 10) };
+        readonly StackPanel page = new StackPanel { Margin = new Thickness(24, 18, 24, 24) };
+        readonly ScrollViewer scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+        readonly DispatcherTimer live = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        readonly List<Action> refresh = new List<Action>();   // 값만 바뀐 경우: 컨트롤을 다시 만들지 않고 갱신
+        public int Tab { get; private set; }
+        string built;
+
+        readonly bool dark;
+        readonly Brush bg, card, line, text, dim, accent, hover, control;
+
+        public SettingsWindow() : this(null) { }
+        public SettingsWindow(bool? forceDark)
+        {
+            dark = forceDark ?? IsDark();
+            bg = U.Hex(dark ? 0x202020u : 0xF3F3F3).Brush(); card = U.Hex(dark ? 0x2B2B2Bu : 0xFFFFFF).Brush(); line = U.Hex(dark ? 0x3A3A3Au : 0xE5E5E5).Brush();
+            text = U.Hex(dark ? 0xFFFFFFu : 0x1B1B1B).Brush(); dim = U.Hex(dark ? 0xA8A8A8u : 0x636363).Brush(); accent = U.Hex(dark ? 0x4CA6FFu : 0x0067C0).Brush();
+            hover = U.Hex(dark ? 0x333333u : 0xE9E9E9).Brush(); control = U.Hex(dark ? 0x383838u : 0xFBFBFB).Brush();
+
+            Width = 800; Height = 640; MinWidth = 720; MinHeight = 420;
+            Background = bg; Foreground = text; FontSize = 14; UseLayoutRounding = true;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            using (var s = Res.Open("Tock.ico")) Icon = BitmapFrame.Create(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            Resources.MergedDictionaries.Add(Styles());
+
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 190 });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            scroll.Content = page; Grid.SetColumn(scroll, 1);
+            g.Children.Add(nav); g.Children.Add(scroll);
+            Content = g;
+            SourceInitialized += (s, e) => { int v = dark ? 1 : 0; Native.DwmSetWindowAttribute(this.Handle(), 20, ref v, 4); };
+            p.Changed += Sync;
+            live.Tick += (s, e) => { foreach (var a in refresh) a(); };
+            live.Start();
+            Closed += (s, e) => { p.Changed -= Sync; live.Stop(); };
+            PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) Close(); };
+            Sync();
+        }
+
+        static bool IsDark()
+        {
+            using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                return k?.GetValue("AppsUseLightTheme") is int v && v == 0;
+        }
+
+        public void Select(int tab) { Tab = tab; built = null; Sync(); scroll.ScrollToTop(); }
+
+        /// 언어나 보이는 줄이 바뀔 때만 화면을 다시 만들고, 나머지는 값만 갱신 (슬라이더 드래그가 끊기지 않게)
+        void Sync()
+        {
+            var key = string.Join("|", Tab, p.UiLang.Id, p.AppLang, p.H12, p.Seconds, p.ShowDate);
+            if (key != built) { built = key; Build(); }
+            foreach (var a in refresh) a();
+        }
+
+        static string T(string k) => L10n.Get(k);
+
+        void Build()
+        {
+            refresh.Clear(); nav.Children.Clear(); page.Children.Clear();
+            FontFamily = new FontFamily(p.UiLang.Fonts + ", Segoe UI");
+            Language = XmlLanguage.GetLanguage(p.UiLang.Culture);
+            var tabs = new[] { ("일반", "gear_alt"), ("언어 및 지역", "globe"), ("외관", "paintbrush"), ("단축키", "keyboard"), ("정보", "info_circle") };
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                var n = i; var on = i == Tab;
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+                var icon = Icons.View(tabs[i].Item2, 17, on ? accent : text, true);
+                icon.Margin = new Thickness(0, 0, 12, 0);
+                row.Children.Add(icon);
+                row.Children.Add(new TextBlock { Text = T(tabs[i].Item1), VerticalAlignment = VerticalAlignment.Center, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal });
+                var b = new Button { Content = row, Style = (Style)Resources["Nav"], Background = on ? hover : Brushes.Transparent };
+                AutomationName(b, T(tabs[i].Item1));
+                b.Click += (s, e) => Select(n);
+                nav.Children.Add(b);
+            }
+            Title = "Tock — " + T(tabs[Tab].Item1);
+            page.Children.Add(new TextBlock { Text = T(tabs[Tab].Item1), FontSize = 26, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 14) });
+            new Action[] { General, Region, Appearance, Shortcuts, About }[Tab]();
+        }
+
+        static void AutomationName(DependencyObject o, string n) => System.Windows.Automation.AutomationProperties.SetName(o, n);
+
+        // ---- 줄 만들기 ----
+
+        void Card(string title, string footer, params FrameworkElement[] rows)
+        {
+            if (title != null) page.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 6, 0, 8) });
+            var s = new StackPanel();
+            foreach (var r in rows.Where(r => r != null))
+            {
+                if (s.Children.Count > 0) s.Children.Add(new Border { Height = 1, Background = line });
+                s.Children.Add(r);
+            }
+            page.Children.Add(new Border { Background = card, BorderBrush = line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = s });
+            page.Children.Add(new TextBlock { Text = footer ?? "", Foreground = dim, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 2, footer == null ? 4 : 16), Visibility = footer == null ? Visibility.Hidden : Visibility.Visible });
+        }
+
+        FrameworkElement Row(string label, FrameworkElement value)
+        {
+            var d = new DockPanel { MinHeight = 46, Margin = new Thickness(16, 3, 14, 3), LastChildFill = true };
+            value.VerticalAlignment = VerticalAlignment.Center; value.HorizontalAlignment = HorizontalAlignment.Right;
+            DockPanel.SetDock(value, Dock.Right);
+            d.Children.Add(value);
+            d.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 14, 0) });
+            AutomationName(value, label);
+            return d;
+        }
+
+        FrameworkElement Toggle(string label, Func<bool> get, Action<bool> set)
+        {
+            var t = new ToggleButton { Style = (Style)Resources["Switch"], IsChecked = get() };
+            t.Click += (s, e) => { set(t.IsChecked == true); t.IsChecked = get(); };
+            refresh.Add(() => { if (t.IsChecked != get()) t.IsChecked = get(); });
+            return Row(label, t);
+        }
+
+        FrameworkElement Pick(string label, IEnumerable<(string id, string name)> items, Func<string> get, Action<string> set)
+        {
+            var c = new ComboBox { Style = (Style)Resources["Pick"], MinWidth = 150, MaxWidth = 340, MaxDropDownHeight = 360 };
+            foreach (var i in items) c.Items.Add(new ComboBoxItem { Content = i.name, Tag = i.id });
+            bool busy = false;
+            void Show() { busy = true; c.SelectedItem = c.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == get()) ?? c.Items[0]; busy = false; }
+            Show();
+            c.SelectionChanged += (s, e) => { if (!busy && c.SelectedItem is ComboBoxItem i) Dispatcher.BeginInvoke((Action)(() => set((string)i.Tag))); };
+            c.PreviewMouseWheel += (s, e) => { if (!c.IsDropDownOpen) { e.Handled = true; scroll.ScrollToVerticalOffset(scroll.VerticalOffset - e.Delta / 2.0); } };
+            refresh.Add(() => { if (!c.IsDropDownOpen) Show(); });
+            return Row(label, c);
+        }
+
+        FrameworkElement Slide(string label, double lo, double hi, double step, string min, string max, Func<double> get, Action<double> set, Func<double, string> show)
+        {
+            var g = new Grid { Width = 372 };
+            foreach (var w in new[] { 70.0, 170, 78, 54 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
+            TextBlock Lab(string s, int col, TextAlignment a, double size)
+            {
+                var t = new TextBlock { Text = s, Foreground = dim, FontSize = size, TextAlignment = a, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+                Grid.SetColumn(t, col); g.Children.Add(t); return t;
+            }
+            Lab(min, 0, TextAlignment.Right, 12).Margin = new Thickness(0, 0, 8, 0);
+            Lab(max, 2, TextAlignment.Left, 12).Margin = new Thickness(8, 0, 0, 0);
+            var v = Lab("", 3, TextAlignment.Right, 14);
+            var sl = new Slider { Style = (Style)Resources["Slide"], Minimum = lo, Maximum = hi, SmallChange = step, LargeChange = step * 4, IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(sl, 1); g.Children.Add(sl);
+            AutomationName(sl, label);
+            bool busy = false;
+            void Show() { busy = true; sl.Value = U.Clamp(get(), lo, hi); v.Text = show(get()); busy = false; }
+            Show();
+            sl.ValueChanged += (s, e) => { if (!busy) { set(Math.Round(Math.Round(e.NewValue / step) * step, 4)); v.Text = show(get()); } };
+            refresh.Add(() => { if (!sl.IsMouseCaptureWithin) Show(); });
+            return Row(label, g);
+        }
+
+        FrameworkElement Value(string label, string value) => Row(label, new TextBlock { Text = value, Foreground = dim, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Right, MaxWidth = 300 });
+
+        /// 실제 시계와 같은 그림
+        FrameworkElement Clock(double maxW, double maxH)
+        {
+            var v = new ClockView();
+            refresh.Add(() =>
+            {
+                var t = new ClockTime(ClockTime.Now(p), p);
+                var f = Math.Min(p.FontSize, 60);
+                var l = new ClockLayout(p, t, f);
+                var k = Math.Min(1, Math.Min(maxW / l.Width, maxH / l.Height));
+                if (k < 1) l = new ClockLayout(p, t, f * k * .97);
+                v.BackgroundOpacity = p.Opacity;
+                v.Update(p, t, l);
+            });
+            return v;
+        }
+
+        // ---- 쪽 ----
+
+        void General()
+        {
+            Card(null, T("시계가 보이지 않으면 Ctrl+Alt+T를 누르세요. Tock을 다시 실행하면 이 설정이 열립니다."),
+                Toggle(T("로그인 시 열기"), () => Startup.On, v => Startup.On = v));
+            var local = p.UiLang.Am != "AM";
+            Card(T("시간"), null,
+                Toggle(T("24시간제"), () => !p.H12, v => p.H12 = !v),
+                p.H12 && local ? Pick(T("오전/오후 표기"), new[] { ("0", "AM / PM"), ("1", p.UiLang.Am + " / " + p.UiLang.Pm) }, () => p.LocalAmPm ? "1" : "0", v => p.LocalAmPm = v == "1") : null,
+                Toggle(T("초 표시"), () => p.Seconds, v => p.Seconds = v),
+                p.Seconds ? Toggle(T("밀리초 표시"), () => p.Millis, v => p.Millis = v) : null,
+                Toggle(T("콜론 깜빡임"), () => p.BlinkColon, v => p.BlinkColon = v),
+                Toggle(T("하루 진행률"), () => p.Progress, v => p.Progress = v));
+            Card(T("표시"), T("화면 공유·녹화·스크린샷에 시계가 나오지 않습니다."),
+                Toggle(T("화면 공유 및 녹화에서 가리기"), () => p.HideInShare, v => p.HideInShare = v));
+        }
+
+        void Region()
+        {
+            Card(null, null, Pick(T("앱 언어"), new[] { ("system", T("시스템 설정 따름")) }.Concat(Lang.All.Select(l => (l.Id, l.Native))), () => p.AppLang, v => p.AppLang = v));
+            Card(null, T("다른 시간대를 고르면 시계 아래에 도시 코드가 함께 표시됩니다."),
+                Pick(T("시간대"), new[] { ("", T("시스템 설정 따름")) }.Concat(Zone.Sorted(p.UiLang).Select(z => (z.Id, z.Label(p.UiLang)))), () => p.ZoneId, v => p.ZoneId = v),
+                Padded(Row(T("미리보기"), Clock(300, 110))));
+            Card(T("날짜"), p.ShowDate ? T("디지털 숫자 스타일에서는 영문과 숫자를 세그먼트로, 그 밖의 글자는 일반 서체로 같은 높이에 맞춰 표시합니다.") : null,
+                Toggle(T("날짜 표시"), () => p.ShowDate, v => p.ShowDate = v),
+                p.ShowDate ? Pick(T("형식"), ClockTime.Styles.Select(s => (s.id, ClockTime.StyleLabel(s.id))), () => p.DateStyle, v => p.DateStyle = v) : null,
+                p.ShowDate ? Pick(T("언어"), new[] { ("app", T("앱 언어와 같게")) }.Concat(Lang.All.Select(l => (l.Id, l.Native))), () => p.DateLang, v => p.DateLang = v) : null,
+                p.ShowDate ? Toggle(T("요일 표시"), () => p.ShowWeekday, v => p.ShowWeekday = v) : null);
+        }
+        static FrameworkElement Padded(FrameworkElement f) { f.Margin = new Thickness(16, 12, 14, 12); return f; }
+
+        void Appearance()
+        {
+            var c = Clock(440, 130); c.HorizontalAlignment = HorizontalAlignment.Center; c.VerticalAlignment = VerticalAlignment.Center;
+            page.Children.Add(new Border { Height = 160, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 14), Background = new LinearGradientBrush(U.Hex(0x2B3A55), U.Hex(0x4A5D7E), 90), Child = c });
+
+            var themes = new UniformGrid { Columns = 4, Margin = new Thickness(10) };
+            foreach (var t in Theme.All)
+            {
+                var l = new Layer { Height = 46, Margin = new Thickness(0, 0, 0, 6) };
+                l.Draw = dc =>
+                {
+                    dc.DrawRoundedRectangle(t.Bg.Brush(), new Pen(line, 1), new Rect(0, 0, l.ActualWidth, l.ActualHeight), 6, 6);
+                    var h = 20.0; GeometryGroup a = new GeometryGroup { FillRule = FillRule.Nonzero }, b = new GeometryGroup { FillRule = FillRule.Nonzero };
+                    Seg.Paths("14:27", (l.ActualWidth - Seg.Width("14:27", h)) / 2, (l.ActualHeight - h) / 2, h, a, b);
+                    dc.DrawGeometry(t.Fg.Alpha(t.Ghost).Brush(), null, b); dc.DrawGeometry(t.Fg.Brush(), null, a);
+                };
+                var name = new TextBlock { Text = t.Name, FontSize = 12.5, HorizontalAlignment = HorizontalAlignment.Center };
+                var s = new StackPanel(); s.Children.Add(l); s.Children.Add(name);
+                var b2 = new Button { Content = s, Style = (Style)Resources["Card"], Margin = new Thickness(4) };
+                AutomationName(b2, t.Name);
+                b2.Click += (x, e) => p.ThemeName = t.Name;
+                refresh.Add(() => { var on = p.Theme == t; b2.BorderBrush = on ? accent : line; name.Foreground = on ? accent : text; l.InvalidateVisual(); });
+                themes.Children.Add(b2);
+            }
+            Card(T("테마"), null, themes, Pick(T("숫자 스타일"), new[] { ("1", T("디지털")), ("0", "Pretendard") }, () => p.Digital ? "1" : "0", v => p.Digital = v == "1"));
+            string Pct(double v) => Math.Round(v * 100) + "%";
+            Card(T("크기 및 위치"), T("시계의 모서리나 가장자리를 드래그해도 크기를 바꿀 수 있습니다."),
+                Slide(T("크기"), 16, 200, 1, T("작게"), T("크게"), () => p.FontSize, v => p.FontSize = v, v => Math.Round(v).ToString()),
+                Slide(T("불투명도"), .2, 1, .01, T("투명"), T("불투명"), () => p.Opacity, v => p.Opacity = v, Pct),
+                Toggle(T("화면 가장자리에 붙이기"), () => p.Snap, v => p.Snap = v));
+            var reset = new Button { Content = T("기본값으로 되돌리기"), Style = (Style)Resources["Plain"] };
+            reset.Click += (s, e) => { p.GlowStrength = 1; p.GhostScale = 1; p.LetterSpacing = 0; p.Opacity = .94; };
+            refresh.Add(() => reset.IsEnabled = !(p.GlowStrength == 1 && p.GhostScale == 1 && p.LetterSpacing == 0 && Math.Abs(p.Opacity - .94) < .005));
+            Card(T("디스플레이 효과"), T("네온은 숫자 주변으로 번지는 빛, 꺼진 세그먼트는 숫자 뒤에 희미하게 비치는 8 모양의 진하기입니다."),
+                Slide(T("네온"), 0, 2, .05, T("끔"), T("강하게"), () => p.GlowStrength, v => p.GlowStrength = v, Pct),
+                Slide(T("꺼진 세그먼트"), 0, 3, .05, T("숨김"), T("진하게"), () => p.GhostScale, v => p.GhostScale = v, Pct),
+                Slide(T("자간"), -.2, .5, .01, T("좁게"), T("넓게"), () => p.LetterSpacing, v => p.LetterSpacing = v, v => (v > 0 ? "+" : "") + Math.Round(v * 100)),
+                Row("", reset));
+        }
+
+        void Shortcuts()
+        {
+            FrameworkElement Keys(string label, string k)
+            {
+                var s = new StackPanel { Orientation = Orientation.Horizontal };
+                foreach (var t in new[] { "Ctrl", "Alt", k })
+                    s.Children.Add(new Border { MinWidth = 26, Height = 24, Padding = new Thickness(7, 0, 7, 0), Margin = new Thickness(4, 0, 0, 0), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), BorderBrush = line, Background = control,
+                        Child = new TextBlock { Text = t, FontSize = 12, FontFamily = new FontFamily("Segoe UI"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
+                return Row(label, s);
+            }
+            Card(T("전역 단축키"), null, Keys(T("시계 표시 / 숨기기"), "T"), Keys(T("초 표시 켜기/끄기"), "S"), Keys(T("위치 고정 (클릭 통과)"), "L"), Keys(T("하루 진행률 켜기/끄기"), "P"), Keys(T("전체화면 시계"), "F"));
+            Card(T("시계 위 마우스 조작"), null,
+                Value(T("클릭"), T("창 버튼 표시")), Value(T("더블클릭"), T("초 표시 켜기/끄기")), Value(T("가장자리·모서리 드래그"), T("크기 조절")),
+                Value(T("스크롤"), T("크기") + " ±10%"), Value("Alt + " + T("스크롤"), T("불투명도") + " ±10%"),
+                Value(T("드래그"), T("이동 (가장자리에 붙음)")), Value("Ctrl + " + T("드래그"), T("스냅 없이 이동")),
+                Value(T("초록 버튼"), T("전체화면 시계")), Value(T("우클릭"), T("빠른 설정 메뉴")));
+        }
+
+        void About()
+        {
+            var s = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(20, 28, 20, 28) };
+            BitmapImage img = new BitmapImage();
+            using (var r = Res.Open("icon.png")) { img.BeginInit(); img.CacheOption = BitmapCacheOption.OnLoad; img.DecodePixelWidth = 192; img.StreamSource = r; img.EndInit(); }
+            var im = new Image { Source = img, Width = 96, Height = 96 };
+            RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.HighQuality);
+            s.Children.Add(im);
+            void Line(string t, double size, Brush b, FontWeight w, double top) => s.Children.Add(new TextBlock { Text = t, FontSize = size, Foreground = b, FontWeight = w, Margin = new Thickness(0, top, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
+            Line("Tock", 26, text, FontWeights.Bold, 8);
+            Line(T("버전") + " " + Assembly.GetExecutingAssembly().GetName().Version.ToString(3), 14, dim, FontWeights.Normal, 2);
+            Line(T("항상 위에 떠 있는 디지털 시계"), 14, text, FontWeights.Normal, 10);
+            Line(T("아이콘") + ": Framework7 Icons — MIT License", 12, dim, FontWeights.Normal, 20);
+            Line(T("서체") + ": Pretendard — SIL Open Font License 1.1", 12, dim, FontWeights.Normal, 3);
+            var link = new Hyperlink(new Run("github.com/Gi-Woong/Tock")) { Foreground = accent };
+            link.Click += (x, e) => System.Diagnostics.Process.Start("https://github.com/Gi-Woong/Tock");
+            var tb = new TextBlock(link) { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0), FontSize = 13 };
+            s.Children.Add(tb);
+            Card(null, null, s);
+        }
+
+        // ---- 컨트롤 모양 ----
+
+        ResourceDictionary Styles()
+        {
+            string C(Brush b) => ((SolidColorBrush)b).Color.ToString();
+            var x = @"<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
+<Style x:Key='Focus'><Setter Property='Control.Template'><Setter.Value><ControlTemplate><Border BorderBrush='#ACCENT' BorderThickness='2' CornerRadius='6' Margin='-3'/></ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Switch' TargetType='ToggleButton'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ToggleButton'>
+ <Border x:Name='b' Width='42' Height='22' CornerRadius='11' Background='Transparent' BorderBrush='#DIM' BorderThickness='1'><Ellipse x:Name='k' Width='12' Height='12' Fill='#DIM' HorizontalAlignment='Left' Margin='4,0'/></Border>
+ <ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='b' Property='Background' Value='#ACCENT'/><Setter TargetName='b' Property='BorderBrush' Value='#ACCENT'/><Setter TargetName='k' Property='HorizontalAlignment' Value='Right'/><Setter TargetName='k' Property='Fill' Value='#CARD'/></Trigger></ControlTemplate.Triggers>
+</ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Nav' TargetType='Button'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Margin' Value='0,0,0,3'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+ <Border x:Name='b' Background='{TemplateBinding Background}' CornerRadius='6' Padding='12,9,16,9'><ContentPresenter HorizontalAlignment='Left'/></Border>
+ <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#HOVER'/></Trigger></ControlTemplate.Triggers>
+</ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Card' TargetType='Button'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+ <Border Background='#CONTROL' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='2' CornerRadius='8' Padding='6'><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Plain' TargetType='Button'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+ <Border x:Name='b' Background='#CONTROL' BorderBrush='#LINE' BorderThickness='1' CornerRadius='5' Padding='14,6'><ContentPresenter HorizontalAlignment='Center'/></Border>
+ <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#HOVER'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='b' Property='Opacity' Value='0.45'/></Trigger></ControlTemplate.Triggers>
+</ControlTemplate></Setter.Value></Setter></Style>
+<Style TargetType='ComboBoxItem'><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBoxItem'>
+ <Border x:Name='b' Background='Transparent' CornerRadius='4' Padding='10,6' Margin='4,1'><ContentPresenter/></Border>
+ <ControlTemplate.Triggers><Trigger Property='IsHighlighted' Value='True'><Setter TargetName='b' Property='Background' Value='#HOVER'/></Trigger><Trigger Property='IsSelected' Value='True'><Setter Property='FontWeight' Value='SemiBold'/><Setter Property='Foreground' Value='#ACCENT'/></Trigger></ControlTemplate.Triggers>
+</ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Pick' TargetType='ComboBox'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBox'>
+ <Grid>
+  <ToggleButton Focusable='False' ClickMode='Press' IsChecked='{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}'><ToggleButton.Template><ControlTemplate TargetType='ToggleButton'>
+   <Border x:Name='b' Background='#CONTROL' BorderBrush='#LINE' BorderThickness='1' CornerRadius='5'><Path Data='M0,0 L4,4 L8,0' Stroke='#DIM' StrokeThickness='1.3' HorizontalAlignment='Right' VerticalAlignment='Center' Margin='0,1,11,0'/></Border>
+   <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#HOVER'/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton>
+  <ContentPresenter Content='{TemplateBinding SelectionBoxItem}' ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}' IsHitTestVisible='False' Margin='12,6,30,6' VerticalAlignment='Center'/>
+  <Popup x:Name='PART_Popup' AllowsTransparency='True' Placement='Bottom' VerticalOffset='3' IsOpen='{TemplateBinding IsDropDownOpen}'>
+   <Border Background='#CARD' BorderBrush='#LINE' BorderThickness='1' CornerRadius='7' Padding='0,4' MinWidth='{TemplateBinding ActualWidth}' MaxHeight='{TemplateBinding MaxDropDownHeight}'><ScrollViewer><ItemsPresenter KeyboardNavigation.DirectionalNavigation='Contained'/></ScrollViewer></Border></Popup>
+ </Grid></ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Slide' TargetType='Slider'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Slider'>
+ <Grid Height='24' Background='Transparent'><Border Height='4' CornerRadius='2' Background='#LINE' VerticalAlignment='Center'/>
+  <Track x:Name='PART_Track'>
+   <Track.DecreaseRepeatButton><RepeatButton Command='Slider.DecreaseLarge' Focusable='False'><RepeatButton.Template><ControlTemplate><Grid Background='Transparent'><Border Height='4' CornerRadius='2' Background='#ACCENT' VerticalAlignment='Center'/></Grid></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
+   <Track.IncreaseRepeatButton><RepeatButton Command='Slider.IncreaseLarge' Focusable='False'><RepeatButton.Template><ControlTemplate><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
+   <Track.Thumb><Thumb><Thumb.Template><ControlTemplate><Grid Width='20' Height='20'><Ellipse Fill='#CARD' Stroke='#LINE'/><Ellipse Width='11' Height='11' Fill='#ACCENT'/></Grid></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+  </Track></Grid></ControlTemplate></Setter.Value></Setter></Style>
+</ResourceDictionary>";
+            foreach (var (k, b) in new[] { ("#ACCENT", accent), ("#CARD", card), ("#CONTROL", control), ("#DIM", dim), ("#TEXT", text), ("#HOVER", hover), ("#LINE", line) }) x = x.Replace(k, C(b));
+            return (ResourceDictionary)XamlReader.Parse(x);
+        }
+    }
+}
