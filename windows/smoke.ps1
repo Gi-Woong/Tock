@@ -31,6 +31,7 @@ function Rects { [W]::Rects($app.Id) }
 function Clock { $r = Rects | ForEach-Object { ,([int[]]($_ -split ',')) } | Sort-Object { $_[2] * $_[3] } -Descending; ,$r[0] }
 function Expect($ok, $m) { if ($ok) { Say "ok   $m" } else { Say "FAIL $m"; $script:n++ } }
 $app = Start-Process $exe -PassThru; Start-Sleep 4
+if ($app.HasExited) { Say "exit $($app.ExitCode)"; Get-Content "$cfg\crash.log" | ForEach-Object { Say $_ } }
 Expect (-not $app.HasExited) 'app running'
 $c = Clock; Say "clock $c"; Expect ((Rects).Count -eq 1) 'only the clock is visible'
 [W]::Move(300, 500); Start-Sleep 1; Shot 'start'

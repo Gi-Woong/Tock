@@ -37,6 +37,12 @@ namespace Tock
             using (var reopen = new EventWaitHandle(false, EventResetMode.AutoReset, "Tock.FloatingClock.Reopen"))
             {
                 if (!first) { reopen.Set(); return 0; }   // 이미 실행 중이면 설정 창을 열게 함
+                // 예기치 않은 오류는 %APPDATA%\\Tock\\crash.log 에 남김
+                AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+                {
+                    try { System.IO.Directory.CreateDirectory(Prefs.Dir); System.IO.File.WriteAllText(System.IO.Path.Combine(Prefs.Dir, "crash.log"), DateTime.Now + "\r\n" + e.ExceptionObject); }
+                    catch (Exception) { }
+                };
                 Prefs.I.Load();
                 var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 app.Startup += (s, e) => app.Begin(reopen, args);

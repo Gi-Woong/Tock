@@ -571,8 +571,8 @@ namespace Tock
                 double g = Math.Max(1.5, bw * .008), cw = (bw - g * (n - 1)) / n, ch = Math.Max(L.H * .12, 4);
                 for (int i = 0; i < n; i++)
                 {
-                    Bar(off, x + i * (cw + g), cw, ch, 1);
-                    Bar(on, x + i * (cw + g), cw * U.Clamp(pct / 100 * n - i, 0, 1), ch, 1);
+                    Bar(off, x + i * (cw + g), cw, ch, .6);
+                    Bar(on, x + i * (cw + g), cw * U.Clamp(pct / 100 * n - i, 0, 1), ch, .6);
                 }
                 Seg.Paths(num, x + w - lw, cy - lh / 2, lh, on, ghost);
                 Seg.Percent(x + w - lw + Seg.Width(num, lh) + lh * .18, cy - lh / 2, lh, on);
