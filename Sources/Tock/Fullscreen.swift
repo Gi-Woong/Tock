@@ -55,7 +55,7 @@ final class FullscreenController {
         var x = min(r.upperBound, max(r.lowerBound, v))
         if x > 0.97 { x = 1 }   // 거의 끝이면 가장자리에 딱 맞춤
         prefs.fullscreenScale = x
-        state.hud = x >= 1 ? "최대" : "\(Int((x * 100).rounded()))%"
+        state.hud = x >= 1 ? L("최대") : "\(Int((x * 100).rounded()))%"
         hudTimer?.invalidate()
         hudTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: false) { [weak self] _ in self?.state.hud = nil }
     }
@@ -120,7 +120,7 @@ struct FullscreenView: View {
                 .animation(.easeInOut(duration: 0.3), value: state.controlsVisible)
         }
         .overlay(alignment: .bottom) {
-            Text("⌘+ / ⌘− 크기 조절 · ⌘0 기본 크기 · Esc 또는 초록 버튼으로 돌아가기")
+            Text("⌘+ / ⌘−  " + L("크기 조절") + "   ·   ⌘0  " + L("기본") + "   ·   Esc  " + L("돌아가기"))
                 .font(.system(size: 12))
                 .foregroundStyle(prefs.theme.theme.fg.opacity(0.5))
                 .padding(.bottom, 24)

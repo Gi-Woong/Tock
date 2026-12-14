@@ -101,9 +101,10 @@ enum TextPath {
     /// 베이스라인이 y=0, y 아래 방향인 경로와 폭
     /// kern: 글자마다 뒤에 더하는 간격(pt). 반환 폭에는 마지막 글자 뒤 간격도 포함.
     static func make(_ s: String, font: NSFont, kern: CGFloat = 0) -> (CGPath, CGFloat) {
-        let key = "\(font.fontName)|\(font.pointSize)|\(kern)|\(s)"
+        let lang = Prefs.shared.dateAppLang.rawValue
+        let key = "\(lang)|\(font.fontName)|\(font.pointSize)|\(kern)|\(s)"
         if let c = cache[key] { return c }
-        var attrs: [NSAttributedString.Key: Any] = [.font: font]
+        var attrs: [NSAttributedString.Key: Any] = [.font: font, NSAttributedString.Key(kCTLanguageAttributeName as String): lang]   // 한자 자형을 언어에 맞춤
         if kern != 0 { attrs[.kern] = kern }
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: attrs))
         let out = CGMutablePath()
@@ -137,6 +138,24 @@ enum TextPath {
 
 // MARK: - 레이아웃
 
+/// 오전/오후 라벨. 언어마다 글자 높이와 폭이 달라서 실제 윤곽을 재어 세로 가운데(y = 0)에 맞춘다.
+enum AmPmLabels {
+    static func make(_ labels: [String], size: CGFloat) -> (paths: [CGPath], width: CGFloat) {
+        func build(_ s: CGFloat) -> [(CGPath, CGFloat)] { labels.map { TextPath.make($0, font: Fonts.pretendard(s, weight: .semibold)) } }
+        var made = build(size)
+        // 태국어처럼 긴 표기나 위아래 부호가 있는 글자는 두 줄이 겹치지 않게 줄임
+        let w = made.map(\.1).max() ?? 0
+        let tall = made.map { $0.0.boundingBoxOfPath.height }.max() ?? 0
+        let k = min(1, size * 4 / max(w, 1), size * 1.15 / max(tall, 1))
+        if k < 1 { made = build(size * k) }
+        let paths = made.map { p, _ -> CGPath in
+            var t = CGAffineTransform(translationX: 0, y: -p.boundingBoxOfPath.midY)
+            return p.copy(using: &t) ?? p
+        }
+        return (paths, made.map(\.1).max() ?? 0)
+    }
+}
+
 struct ClockConfig: Equatable {
     var theme: ThemeID
     var face: Face
@@ -151,7 +170,7 @@ struct ClockConfig: Equatable {
     var ampmStyle: AmPmStyle
 
     init(_ p: Prefs) {
-        theme = p.theme; face = p.face; fontSize = CGFloat(p.fontSize); seconds = p.seconds; date = p.showDate; millis = p.seconds && p.millis; track = CGFloat(p.letterSpacing)
+        theme = p.theme; face = p.face; fontSize = CGFloat(p.fontSize); seconds = p.seconds; date = p.showsDateRow; millis = p.seconds && p.millis; track = CGFloat(p.letterSpacing)
         let base = p.theme.theme
         neon = CGFloat(p.glowStrength) * (base.glow ? 1 : (base.isLight ? 0.3 : 0.5))
         progress = p.progress; hourMode = p.hourMode; ampmStyle = p.ampmStyle
@@ -179,15 +198,13 @@ struct ClockLayout {
             hmW = TextPath.make(hm, font: TextPath.pretendard(capHeight: h), kern: k).1 - k
             secW = c.seconds ? TextPath.make(time.secondText, font: TextPath.pretendard(capHeight: hs, weight: .medium), kern: ks).1 - ks : 0
         }
-        if let a = time.ampm {
-            let s = max(h * 0.30, 10)
-            let en = a == "AM" || a == "PM"
-            ampmW = s * (en ? 1.6 : 2.2) * (digital ? 1 : 1.1) + h * 0.22
-        } else { ampmW = 0 }
+        ampmW = time.ampmLabels.isEmpty ? 0
+            : AmPmLabels.make(time.ampmLabels, size: max(h * 0.30, 10) * (digital ? 1 : 1.1)).width + h * 0.22
         if c.date {
             if digital {
                 dateSegH = max(fs * 0.24, 8)
-                dateH = dateSegH + max(fs * 0.16, 6)
+                let gap = max(fs * 0.16, 6)
+                dateH = dateSegH + max(gap, Seg14.overhang(time.dateText, h: dateSegH) + gap * 0.6)
                 dateW = Seg14.width(time.dateText, h: dateSegH)
             } else {
                 dateSegH = 0
@@ -235,25 +252,21 @@ struct ClockCanvas: View {
             let digital = config.face == .digital
 
             // AM/PM
-            if let a = time.ampm {
+            if !time.ampmLabels.isEmpty {
                 let s = max(L.h * 0.30, 10)
-                let font = Fonts.pretendard(s, weight: .semibold)
                 if digital {
-                    let labels = (a == "AM" || a == "PM") ? ["AM", "PM"] : ["오전", "오후"]
-                    let top = y + (L.h - s * 2.3) / 2
-                    for (i, lb) in labels.enumerated() {
-                        let (p, _) = TextPath.make(lb, font: Fonts.pretendard(s, weight: .semibold))
-                        let path = Path(p).offsetBy(dx: x, dy: top + s * 0.85 + CGFloat(i) * s * 1.3)
+                    let labels = AmPmLabels.make(time.ampmLabels, size: s)
+                    for (i, p) in labels.paths.enumerated() {
+                        let cy = y + L.h / 2 + (CGFloat(i) - 0.5) * s * 1.3
+                        let path = Path(p).offsetBy(dx: x, dy: cy)
                         let on = (i == 1) == time.isPM
                         if on { glow(&ctx, path, th.fg, radius: s * 0.35) }
                         ctx.fill(path, with: .color(th.fg.opacity(on ? 1 : min(0.6, 0.16 * Prefs.shared.ghostScale))))   // 꺼진 쪽은 세그먼트 대비 설정을 따름
                     }
                 } else {
-                    let f = Fonts.pretendard(s * 1.1, weight: .semibold)
-                    let (p, _) = TextPath.make(a, font: f)
-                    ctx.fill(Path(p).offsetBy(dx: x, dy: y + s * 1.0), with: .color(th.sec))
+                    let labels = AmPmLabels.make(time.ampmLabels, size: s * 1.1)
+                    ctx.fill(Path(labels.paths[time.isPM ? 1 : 0]).offsetBy(dx: x, dy: y + s * 0.6), with: .color(th.sec))
                 }
-                _ = font
                 x += L.ampmW
             }
 

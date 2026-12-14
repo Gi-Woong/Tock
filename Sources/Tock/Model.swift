@@ -61,7 +61,7 @@ enum ThemeID: String, CaseIterable, Identifiable {
 enum Face: String, CaseIterable, Identifiable {
     case digital, pretendard
     var id: String { rawValue }
-    var label: String { self == .digital ? "디지털" : "Pretendard" }
+    var label: String { self == .digital ? L("디지털") : "Pretendard" }
 }
 
 enum ClockSize: String, CaseIterable, Identifiable {
@@ -78,7 +78,8 @@ enum HourMode: String, CaseIterable, Identifiable {
 }
 
 enum AmPmStyle: String, CaseIterable, Identifiable {
-    case en, ko
+    case en
+    case local = "ko"   // 앱 언어의 표기 (이전 버전의 "ko" 값을 그대로 이어받음)
     var id: String { rawValue }
 }
 
@@ -88,7 +89,7 @@ enum DateStyle: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .monthDay: return "월 일 (글자)"
+        case .monthDay: return L("월 일 (글자)")
         case .ymdSlash: return "YYYY/MM/DD"
         case .mdySlash: return "MM/DD/YYYY"
         case .dmySlash: return "DD/MM/YYYY"
@@ -108,12 +109,6 @@ enum DateStyle: String, CaseIterable, Identifiable {
         case .mdSlash: return "MM/dd"
         }
     }
-}
-
-/// 날짜·요일 언어: 영문(MON DEC 14) / 한글(12월 14일 (월))
-enum DateLang: String, CaseIterable, Identifiable {
-    case en, ko
-    var id: String { rawValue }
 }
 
 // MARK: - Preferences (UserDefaults 영구 저장)
@@ -147,7 +142,28 @@ final class Prefs: ObservableObject {
     @Published var millis: Bool = load("millis", false) { didSet { d.set(millis, forKey: "millis") } }
     @Published var dateStyle: DateStyle = loadEnum("dateStyle", .monthDay) { didSet { d.set(dateStyle.rawValue, forKey: "dateStyle") } }
     @Published var showWeekday: Bool = load("showWeekday", true) { didSet { d.set(showWeekday, forKey: "showWeekday") } }
-    @Published var dateLang: DateLang = loadEnum("dateLang", .en) { didSet { d.set(dateLang.rawValue, forKey: "dateLang") } }
+    /// 날짜 언어: "app"(앱 언어와 같게) 또는 AppLang 값
+    @Published var dateLang: String = Prefs.initialDateLang() { didSet { d.set(dateLang, forKey: "dateLang") } }
+    var dateAppLang: AppLang { AppLang(rawValue: dateLang) ?? uiLang }
+    /// 예전 버전에서 올라온 경우에는 기존 기본값(영문)을 유지하고, 새로 설치하면 앱 언어를 따른다.
+    private static func initialDateLang() -> String {
+        let d = UserDefaults.standard
+        if let v = d.string(forKey: "dateLang") { return v }
+        let v = d.bool(forKey: "onboarded") ? "en" : "app"
+        d.set(v, forKey: "dateLang")
+        return v
+    }
+
+    /// 앱 언어: "system" 또는 AppLang 값
+    @Published var appLang: String = load("appLang", "system") { didSet { d.set(appLang, forKey: "appLang") } }
+    var uiLang: AppLang { AppLang(rawValue: appLang) ?? .system }
+
+    /// 시간대 식별자. 빈 문자열이면 시스템 시간대
+    @Published var timeZoneID: String = load("timeZone", "") { didSet { d.set(timeZoneID, forKey: "timeZone") } }
+    var zone: WorldZone? { WorldZone.find(timeZoneID) }
+    var timeZone: TimeZone { zone?.timeZone ?? .autoupdatingCurrent }
+    /// 날짜 줄을 그릴지 (날짜가 꺼져 있어도 다른 시간대면 도시 코드를 보여 줌)
+    var showsDateRow: Bool { showDate || zone != nil }
     @Published var progress: Bool = load("progress", false) { didSet { d.set(progress, forKey: "progress") } }
     @Published var blinkColon: Bool = load("blinkColon", true) { didSet { d.set(blinkColon, forKey: "blinkColon") } }
     @Published var locked: Bool = load("locked", false) { didSet { d.set(locked, forKey: "locked") } }
@@ -194,14 +210,16 @@ struct ClockTime {
     let hourText: String      // "14" / " 2" (디지털 12시간제) / "2" (Pretendard 12시간제)
     let minuteText: String
     let secondText: String    // "27" 또는 밀리초 표시 시 "27.483"
-    let ampm: String?         // "AM" / "PM" / "오전" / "오후"
+    let ampm: String?         // "AM" / "PM" 또는 앱 언어 표기
+    let ampmLabels: [String]  // [오전, 오후] 표기. 24시간제면 빈 배열
     let isPM: Bool
     let dateText: String
     let dayFraction: Double   // 0...1
     let colonOn: Bool
 
     init(date: Date, prefs: Prefs, reduceMotion: Bool) {
-        let cal = Calendar.current
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = prefs.timeZone
         let c = cal.dateComponents([.hour, .minute, .second, .nanosecond], from: date)
         let h = c.hour ?? 0, m = c.minute ?? 0, s = c.second ?? 0
         let frac = Double(c.nanosecond ?? 0) / 1_000_000_000
@@ -209,40 +227,61 @@ struct ClockTime {
         if prefs.hourMode == .h12 {
             let h12 = h % 12 == 0 ? 12 : h % 12
             hourText = prefs.face == .digital ? String(format: "%2d", h12) : "\(h12)"
-            let en = isPM ? "PM" : "AM", ko = isPM ? "오후" : "오전"
-            ampm = prefs.ampmStyle == .en ? en : ko
+            ampmLabels = ClockTime.ampmLabels(prefs.ampmStyle, lang: prefs.uiLang)
+            ampm = ampmLabels[isPM ? 1 : 0]
         } else {
             hourText = String(format: "%02d", h)
             ampm = nil
+            ampmLabels = []
         }
         minuteText = String(format: "%02d", m)
         secondText = prefs.millis
             ? String(format: "%02d.%03d", s, min(999, Int(frac * 1000)))
             : String(format: "%02d", s)
-        dateText = ClockTime.formatDate(date, style: prefs.dateStyle, lang: prefs.dateLang,
-                                        weekday: prefs.showWeekday, digital: prefs.face == .digital)
+        let day = prefs.showDate
+            ? ClockTime.formatDate(date, style: prefs.dateStyle, lang: prefs.dateAppLang, weekday: prefs.showWeekday,
+                                   digital: prefs.face == .digital, timeZone: prefs.timeZone)
+            : nil
+        dateText = [prefs.zone?.code, day].compactMap { $0 }.joined(separator: "  ")
         dayFraction = (Double(h * 3600 + m * 60 + s) + frac) / 86400
         colonOn = !prefs.blinkColon || reduceMotion || frac < 0.5
     }
 
+    static func ampmLabels(_ style: AmPmStyle, lang: AppLang) -> [String] {
+        guard style == .local else { return ["AM", "PM"] }
+        let f = DateFormatter()
+        f.locale = lang.locale
+        return [f.amSymbol, f.pmSymbol]
+    }
+
     private static var formatters: [String: DateFormatter] = [:]
-    static func formatDate(_ date: Date, style: DateStyle, lang: DateLang, weekday: Bool, digital: Bool) -> String {
-        let key = "\(style.rawValue)|\(lang.rawValue)|\(weekday)|\(digital)"
+    static func formatDate(_ date: Date, style: DateStyle, lang: AppLang, weekday: Bool, digital: Bool,
+                           timeZone: TimeZone = Prefs.shared.timeZone) -> String {
+        let key = "\(style.rawValue)|\(lang.rawValue)|\(weekday)|\(digital)|\(timeZone.identifier)"
         let f = formatters[key] ?? {
             let f = DateFormatter()
-            f.locale = Locale(identifier: lang == .en ? "en_US_POSIX" : "ko_KR")
+            f.locale = lang.locale
+            f.calendar = Calendar(identifier: .gregorian)   // 태국어의 불기 연도 등을 피함
+            f.timeZone = timeZone
             if let p = style.pattern {
-                // 숫자 형식: 요일은 영문이면 앞(MON 2026/12/14), 한글이면 뒤(2026/12/14 (월))
-                f.dateFormat = !weekday ? p : (lang == .en ? "EEE " + p : p + " (E)")
-            } else if lang == .en {
-                f.dateFormat = weekday ? (digital ? "EEE MMM d" : "EEE, MMM d") : "MMM d"
+                // 숫자 형식: 요일은 한중일이면 뒤(2026/12/14 (월)), 그 밖에는 앞(MON 2026/12/14)
+                f.dateFormat = !weekday ? p : (lang.weekdayAfter ? p + " (EEE)" : "EEE " + p)
+            } else if lang == .en && digital {
+                f.dateFormat = weekday ? "EEE MMM d" : "MMM d"
             } else {
-                f.dateFormat = weekday ? "M월 d일 (E)" : "M월 d일"
+                f.setLocalizedDateFormatFromTemplate(weekday ? "EEEMMMd" : "MMMd")
             }
             formatters[key] = f
             return f
         }()
         let s = f.string(from: date)
-        return digital && lang == .en ? s.uppercased() : s
+        guard digital else { return s }
+        // 세그먼트로는 쉼표와 마침표가 구별되지 않아 쉼표는 뺌
+        return segmentText(s.replacingOccurrences(of: ",", with: ""), lang: lang)
+    }
+
+    private static func segmentText(_ s: String, lang: AppLang) -> String {
+        // 세그먼트에는 악센트가 없으므로 라틴 문자는 기본 글자로 (DÉC. → DEC.)
+        return (lang.isLatin ? s.folding(options: .diacriticInsensitive, locale: lang.locale) : s).uppercased(with: lang.locale)
     }
 }

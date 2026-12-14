@@ -133,37 +133,39 @@ final class AppController: NSObject, NSMenuDelegate {
             header.view = hv
             m.addItem(header)
             m.addItem(.separator())
-            m.addItem(toggle("시계 표시", prefs.clockVisible && !minimized, "t", #selector(toggleClockVisible)))
+            m.addItem(toggle(L("시계 표시"), prefs.clockVisible && !minimized, "t", #selector(toggleClockVisible)))
         }
-        m.addItem(toggle("초 단위 표시", prefs.seconds, "s", #selector(tSeconds)))
-        m.addItem(toggle("밀리초 표시", prefs.millis, nil, #selector(tMillis)))
-        m.addItem(toggle("날짜·요일 표시", prefs.showDate, nil, #selector(tDate)))
-        m.addItem(submenu("날짜 형식", DateStyle.allCases.map { st in
-            (st.label + "  —  " + ClockTime.formatDate(Date(), style: st, lang: prefs.dateLang, weekday: prefs.showWeekday, digital: false), st.rawValue, prefs.dateStyle == st)
+        m.addItem(toggle(L("초 표시"), prefs.seconds, "s", #selector(tSeconds)))
+        m.addItem(toggle(L("밀리초 표시"), prefs.millis, nil, #selector(tMillis)))
+        m.addItem(toggle(L("날짜 표시"), prefs.showDate, nil, #selector(tDate)))
+        m.addItem(submenu(L("날짜 형식"), DateStyle.allCases.map { st in
+            (st.label + "  —  " + ClockTime.formatDate(Date(), style: st, lang: prefs.dateAppLang, weekday: prefs.showWeekday, digital: false), st.rawValue, prefs.dateStyle == st)
         }, #selector(setDateStyle(_:))))
-        m.addItem(submenu("요일·월 표기", [("English", DateLang.en.rawValue, prefs.dateLang == .en), ("한글", DateLang.ko.rawValue, prefs.dateLang == .ko)], #selector(setDateLang(_:))))
-        m.addItem(toggle("하루 진행률", prefs.progress, "p", #selector(tProgress)))
-        m.addItem(toggle("콜론 깜빡임", prefs.blinkColon, nil, #selector(tBlink)))
-        m.addItem(toggle("AM/PM (12시간제)", prefs.hourMode == .h12, nil, #selector(tHourMode)))
+        m.addItem(submenu(L("날짜 언어"), [(L("앱 언어와 같게"), "app", prefs.dateLang == "app")] + AppLang.allCases.map { ($0.nativeName, $0.rawValue, prefs.dateLang == $0.rawValue) }, #selector(setDateLang(_:))))
+        m.addItem(submenu(L("시간대"), [(L("시스템 설정 따름"), "", prefs.zone == nil)] + WorldZone.sorted.map { ($0.label(prefs.uiLang), $0.id, prefs.timeZoneID == $0.id) }, #selector(setTimeZone(_:))))
+        m.addItem(submenu(L("앱 언어"), [(L("시스템 설정 따름"), "system", prefs.appLang == "system")] + AppLang.allCases.map { ($0.nativeName, $0.rawValue, prefs.appLang == $0.rawValue) }, #selector(setAppLang(_:))))
+        m.addItem(toggle(L("하루 진행률"), prefs.progress, "p", #selector(tProgress)))
+        m.addItem(toggle(L("콜론 깜빡임"), prefs.blinkColon, nil, #selector(tBlink)))
+        m.addItem(toggle(L("12시간제 (AM/PM)"), prefs.hourMode == .h12, nil, #selector(tHourMode)))
         m.addItem(.separator())
-        m.addItem(submenu("크기", ClockSize.allCases.map { ($0.rawValue + " · \(Int($0.fontSize))pt", $0.rawValue, prefs.fontSize == $0.fontSize) }, #selector(setSize(_:))))
-        m.addItem(item(isFullscreen ? "전체화면 끝내기" : "전체화면 시계", "f", #selector(toggleZoomMenu)))
-        m.addItem(submenu("테마", ThemeID.allCases.map { ($0.rawValue, $0.rawValue, prefs.theme == $0) }, #selector(setTheme(_:))))
-        m.addItem(submenu("네온 강도", [("끔", "0.0"), ("약하게", "0.5"), ("기본", "1.0"), ("강하게", "1.5"), ("최대", "2.0")].map { ($0.0, $0.1, abs(prefs.glowStrength - Double($0.1)!) < 0.05) }, #selector(setNeon(_:))))
-        m.addItem(submenu("꺼진 세그먼트 대비", [("숨김", "0.0"), ("약하게", "0.5"), ("기본", "1.0"), ("진하게", "2.0"), ("아주 진하게", "3.0")].map { ($0.0, $0.1, abs(prefs.ghostScale - Double($0.1)!) < 0.05) }, #selector(setGhost(_:))))
-        m.addItem(submenu("자간", [("좁게", "-0.12", false), ("조금 좁게", "-0.06", false), ("기본", "0.0", false), ("조금 넓게", "0.1", false), ("넓게", "0.24", false)].map { ($0.0, $0.1, abs(prefs.letterSpacing - Double($0.1)!) < 0.005) }, #selector(setSpacing(_:))))
-        m.addItem(submenu("숫자 스타일", Face.allCases.map { ($0.label, $0.rawValue, prefs.face == $0) }, #selector(setFace(_:))))
-        m.addItem(submenu("불투명도", [0.2, 0.4, 0.6, 0.84, 0.94, 1.0].map { ("\(Int($0 * 100))%", String($0), abs(prefs.opacity - $0) < 0.02) }, #selector(setOpacity(_:))))
+        m.addItem(submenu(L("크기"), ClockSize.allCases.map { ($0.rawValue + " · \(Int($0.fontSize))pt", $0.rawValue, prefs.fontSize == $0.fontSize) }, #selector(setSize(_:))))
+        m.addItem(item(isFullscreen ? L("전체화면 끝내기") : L("전체화면 시계"), "f", #selector(toggleZoomMenu)))
+        m.addItem(submenu(L("테마"), ThemeID.allCases.map { ($0.rawValue, $0.rawValue, prefs.theme == $0) }, #selector(setTheme(_:))))
+        m.addItem(submenu(L("네온"), [(L("끔"), "0.0"), (L("약하게"), "0.5"), (L("기본"), "1.0"), (L("강하게"), "1.5"), (L("최대"), "2.0")].map { ($0.0, $0.1, abs(prefs.glowStrength - Double($0.1)!) < 0.05) }, #selector(setNeon(_:))))
+        m.addItem(submenu(L("꺼진 세그먼트"), [(L("숨김"), "0.0"), (L("약하게"), "0.5"), (L("기본"), "1.0"), (L("진하게"), "2.0"), (L("아주 진하게"), "3.0")].map { ($0.0, $0.1, abs(prefs.ghostScale - Double($0.1)!) < 0.05) }, #selector(setGhost(_:))))
+        m.addItem(submenu(L("자간"), [(L("좁게"), "-0.12", false), (L("조금 좁게"), "-0.06", false), (L("기본"), "0.0", false), (L("조금 넓게"), "0.1", false), (L("넓게"), "0.24", false)].map { ($0.0, $0.1, abs(prefs.letterSpacing - Double($0.1)!) < 0.005) }, #selector(setSpacing(_:))))
+        m.addItem(submenu(L("숫자 스타일"), Face.allCases.map { ($0.label, $0.rawValue, prefs.face == $0) }, #selector(setFace(_:))))
+        m.addItem(submenu(L("불투명도"), [0.2, 0.4, 0.6, 0.84, 0.94, 1.0].map { ("\(Int($0 * 100))%", String($0), abs(prefs.opacity - $0) < 0.02) }, #selector(setOpacity(_:))))
         m.addItem(.separator())
-        m.addItem(toggle("위치 고정 (클릭 통과)", prefs.locked, "l", #selector(tLocked)))
-        m.addItem(item("우상단으로 이동", nil, #selector(resetPosition)))
+        m.addItem(toggle(L("위치 고정 (클릭 통과)"), prefs.locked, "l", #selector(tLocked)))
+        m.addItem(item(L("우상단으로 이동"), nil, #selector(resetPosition)))
         m.addItem(.separator())
-        m.addItem(item("설정…", ",", #selector(openSettingsMenu), plainCmd: true))
+        m.addItem(item(L("설정…"), ",", #selector(openSettingsMenu), plainCmd: true))
         if forContext {
-            m.addItem(item("시계 숨기기", "t", #selector(hideClock)))
+            m.addItem(item(L("시계 숨기기"), "t", #selector(hideClock)))
         } else {
-            m.addItem(item("Tock 정보", nil, #selector(openAbout)))
-            m.addItem(item("Tock 종료", "q", #selector(quit), plainCmd: true))
+            m.addItem(item(L("Tock 정보"), nil, #selector(openAbout)))
+            m.addItem(item(L("Tock 종료"), "q", #selector(quit), plainCmd: true))
         }
         return m
     }
@@ -235,7 +237,9 @@ final class AppController: NSObject, NSMenuDelegate {
     @objc func tSeconds() { prefs.seconds.toggle() }
     @objc func tMillis() { prefs.millis.toggle(); if prefs.millis { prefs.seconds = true } }
     @objc func setDateStyle(_ s: NSMenuItem) { if let v = s.representedObject as? String, let x = DateStyle(rawValue: v) { prefs.dateStyle = x } }
-    @objc func setDateLang(_ s: NSMenuItem) { if let v = s.representedObject as? String, let x = DateLang(rawValue: v) { prefs.dateLang = x } }
+    @objc func setDateLang(_ s: NSMenuItem) { if let v = s.representedObject as? String { prefs.dateLang = v } }
+    @objc func setAppLang(_ s: NSMenuItem) { if let v = s.representedObject as? String { prefs.appLang = v } }
+    @objc func setTimeZone(_ s: NSMenuItem) { if let v = s.representedObject as? String { prefs.timeZoneID = v } }
     @objc func setNeon(_ s: NSMenuItem) { if let v = s.representedObject as? String, let x = Double(v) { prefs.glowStrength = x } }
     @objc func setGhost(_ s: NSMenuItem) { if let v = s.representedObject as? String, let x = Double(v) { prefs.ghostScale = x } }
     @objc func setSpacing(_ s: NSMenuItem) { if let v = s.representedObject as? String, let x = Double(v) { prefs.letterSpacing = x } }
@@ -251,7 +255,7 @@ final class AppController: NSObject, NSMenuDelegate {
     @objc func resetPosition() { clock.resetPosition() }
 
     @objc func openSettingsMenu() { openSettings(tab: 0) }
-    @objc func openAbout() { openSettings(tab: 3) }
+    @objc func openAbout() { openSettings(tab: 4) }
     func openSettings(tab: Int) {
         if settings == nil { settings = SettingsWindowController(prefs: prefs, app: self) }
         settings?.show(tab: tab)
@@ -297,7 +301,8 @@ struct MenuHeaderView: View {
         TimelineView(.periodic(from: .now, by: 1)) { tl in
             let t = ClockTime(date: tl.date, prefs: prefs, reduceMotion: true)
             let f: DateFormatter = {
-                let f = DateFormatter(); f.locale = Locale(identifier: "ko_KR"); f.dateFormat = "yyyy년 M월 d일 EEEE"; return f
+                let f = DateFormatter(); f.locale = prefs.uiLang.locale; f.calendar = Calendar(identifier: .gregorian); f.timeZone = prefs.timeZone
+                f.setLocalizedDateFormatFromTemplate("yMMMMdEEEE"); return f
             }()
             VStack(alignment: .leading, spacing: 6) {
                 Canvas { ctx, _ in

@@ -64,14 +64,15 @@ struct TrafficLights: View {
     var onYellow: () -> Void
     var onGreen: () -> Void
     var externalHover: Bool? = nil
+    @ObservedObject private var prefs = Prefs.shared   // 언어가 바뀌면 도움말도 갱신
     @State private var localHover = false
     private var hover: Bool { externalHover ?? localHover }
 
     var body: some View {
         HStack(spacing: 8) {
-            light(Color(hex: 0xFF5F57), "xmark", onRed, help: "시계 숨기기")
-            light(Color(hex: 0xFEBC2E), "minus", onYellow, help: "메뉴 막대로 최소화")
-            light(Color(hex: 0x28C840), "plus", onGreen, help: "전체화면 시계")
+            light(Color(hex: 0xFF5F57), "xmark", onRed, help: L("시계 숨기기"))
+            light(Color(hex: 0xFEBC2E), "minus", onYellow, help: L("메뉴 막대로 최소화"))
+            light(Color(hex: 0x28C840), "plus", onGreen, help: L("전체화면 시계"))
         }
         .onHover { localHover = $0 }
     }
@@ -100,10 +101,10 @@ struct HoverToolbar: View {
     var body: some View {
         let th = prefs.theme.theme
         HStack(spacing: 4) {
-            btn(prefs.seconds ? "stopwatch_fill" : "stopwatch", on: prefs.seconds, help: "초 단위 표시 (⌥⌘S)") { prefs.seconds.toggle() }
-            btn(prefs.locked ? "pin_fill" : "pin", on: prefs.locked, help: "위치 고정 · 클릭 통과 (⌥⌘L)") { prefs.locked.toggle() }
-            btn("gear_alt", on: false, help: "설정") { openSettings() }
-            btn("xmark", on: false, help: "시계 숨기기 (⌥⌘T)", size: 13) { hide() }
+            btn(prefs.seconds ? "stopwatch_fill" : "stopwatch", on: prefs.seconds, help: L("초 표시") + " (⌥⌘S)") { prefs.seconds.toggle() }
+            btn(prefs.locked ? "pin_fill" : "pin", on: prefs.locked, help: L("위치 고정 (클릭 통과)") + " (⌥⌘L)") { prefs.locked.toggle() }
+            btn("gear_alt", on: false, help: L("설정")) { openSettings() }
+            btn("xmark", on: false, help: L("시계 숨기기") + " (⌥⌘T)", size: 13) { hide() }
         }
         .padding(5)
         .background(
@@ -401,6 +402,10 @@ final class ClockWindowController {
 
         prefs.objectWillChange.sink { [weak self] in DispatchQueue.main.async { self?.apply() } }.store(in: &bag)
         state.objectWillChange.sink { [weak self] in DispatchQueue.main.async { self?.resize(); self?.updateIsland() } }.store(in: &bag)
+
+        // 날짜가 바뀌면 글자 길이도 달라지므로 창 크기를 맞춤 (크기가 같으면 아무 일도 하지 않음)
+        Timer.publish(every: 30, on: .main, in: .common).autoconnect()
+            .sink { [weak self] _ in self?.resize() }.store(in: &bag)
 
         // 시계 밖을 클릭하면 활성(신호등) 해제
         if let m = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in

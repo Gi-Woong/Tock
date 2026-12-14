@@ -1,10 +1,13 @@
 import AppKit
 import SwiftUI
+import Combine
 
 // MARK: - 설정 창 (macOS 설정 스타일: 툴바 탭)
 
 final class SettingsWindowController: NSWindowController {
     private let tabs = NSTabViewController()
+    private var titles: [() -> String] = []
+    private var langWatch: AnyCancellable?
 
     init(prefs: Prefs, app: AppController) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 520),
@@ -13,24 +16,37 @@ final class SettingsWindowController: NSWindowController {
         super.init(window: window)
         tabs.tabStyle = .toolbar
         tabs.canPropagateSelectedChildViewControllerTitle = true
-        add(GeneralSettings(prefs: prefs), "일반", "gear_alt")
-        add(AppearanceSettings(prefs: prefs), "외관", "paintbrush")
-        add(ShortcutSettings(), "단축키", "keyboard")
-        add(AboutView(), "정보", "info_circle")
+        add(GeneralSettings(prefs: prefs), { L("일반") }, F7.image("gear_alt", size: 20))
+        add(RegionSettings(prefs: prefs), { L("언어 및 지역") }, NSImage(systemSymbolName: "globe", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 18, weight: .regular)))
+        add(AppearanceSettings(prefs: prefs), { L("외관") }, F7.image("paintbrush", size: 20))
+        add(ShortcutSettings(prefs: prefs), { L("단축키") }, F7.image("keyboard", size: 20))
+        add(AboutView(prefs: prefs), { L("정보") }, F7.image("info_circle", size: 20))
+        langWatch = prefs.$appLang.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.relabel() }
         window.contentViewController = tabs
         window.center()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    private func add<V: View>(_ view: V, _ label: String, _ icon: String) {
+    private func add<V: View>(_ view: V, _ label: @escaping () -> String, _ icon: NSImage?) {
         let vc = NSHostingController(rootView: view.frame(width: 560))
         vc.sizingOptions = .preferredContentSize
-        vc.title = label
+        vc.title = label()
         let item = NSTabViewItem(viewController: vc)
-        item.label = label
-        item.image = F7.image(icon, size: 20)
+        item.label = label()
+        item.image = icon
+        titles.append(label)
         tabs.addTabViewItem(item)
+    }
+
+    /// 앱 언어가 바뀌면 탭 이름과 창 제목도 바꿈
+    private func relabel() {
+        for (item, title) in zip(tabs.tabViewItems, titles) {
+            item.label = title()
+            item.viewController?.title = title()
+        }
+        window?.title = titles[tabs.selectedTabViewItemIndex]()
     }
 
     func show(tab: Int) {
@@ -53,61 +69,95 @@ struct GeneralSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("로그인 시 열기", isOn: $login)
+                Toggle(L("로그인 시 열기"), isOn: $login)
                     .onChange(of: login) { _, v in AppController.launchAtLogin = v; login = AppController.launchAtLogin }
-                Toggle("메뉴 막대에 표시", isOn: $prefs.showMenuBarIcon)
+                Toggle(L("메뉴 막대에 표시"), isOn: $prefs.showMenuBarIcon)
             } footer: {
-                SettingsFooter("메뉴 막대 아이콘을 끄면 ⌥⌘T로 시계를 켜고, 앱을 다시 열어 설정에 들어갈 수 있습니다.")
+                SettingsFooter(L("메뉴 막대 아이콘을 끄면 ⌥⌘T로 시계를 켜고, 앱을 다시 열어 설정에 들어갈 수 있습니다."))
             }
 
-            Section("시간") {
-                Toggle("24시간제", isOn: use24h)
-                if prefs.hourMode == .h12 {
-                    Picker("오전/오후 표기", selection: $prefs.ampmStyle) {
-                        Text("AM / PM").tag(AmPmStyle.en)
-                        Text("오전 / 오후").tag(AmPmStyle.ko)
+            Section(L("시간")) {
+                Toggle(L("24시간제"), isOn: use24h)
+                let local = ClockTime.ampmLabels(.local, lang: prefs.uiLang)
+                if prefs.hourMode == .h12, local.map({ $0.uppercased() }) != ["AM", "PM"] {
+                    Picker(L("오전/오후 표기"), selection: $prefs.ampmStyle) {
+                        Text(verbatim: "AM / PM").tag(AmPmStyle.en)
+                        Text(verbatim: local.joined(separator: " / ")).tag(AmPmStyle.local)
                     }
                 }
-                Toggle("초 표시", isOn: $prefs.seconds)
+                Toggle(L("초 표시"), isOn: $prefs.seconds)
                 if prefs.seconds {
-                    Toggle("밀리초 표시", isOn: $prefs.millis)
+                    Toggle(L("밀리초 표시"), isOn: $prefs.millis)
                 }
-                Toggle("콜론 깜빡임", isOn: $prefs.blinkColon)
-                Toggle("하루 진행률", isOn: $prefs.progress)
+                Toggle(L("콜론 깜빡임"), isOn: $prefs.blinkColon)
+                Toggle(L("하루 진행률"), isOn: $prefs.progress)
             }
 
             Section {
-                Toggle("날짜 표시", isOn: $prefs.showDate)
+                Toggle(L("모든 데스크탑에 표시"), isOn: $prefs.allSpaces)
+                Toggle(L("화면 공유 및 녹화에서 가리기"), isOn: $prefs.hideInScreenShare)
+            } header: {
+                Text(L("표시"))
+            } footer: {
+                SettingsFooter(L("화면 공유·녹화·스크린샷에 시계가 나오지 않습니다."))
+            }
+        }
+        .formStyle(.grouped)
+        .scrollDisabled(true)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: - 언어 및 지역
+
+struct RegionSettings: View {
+    @ObservedObject var prefs: Prefs
+
+    var body: some View {
+        Form {
+            Section {
+                Picker(L("앱 언어"), selection: $prefs.appLang) {
+                    Text(L("시스템 설정 따름")).tag("system")
+                    Divider()
+                    ForEach(AppLang.allCases) { Text(verbatim: $0.nativeName).tag($0.rawValue) }
+                }
+            }
+            Section {
+                Picker(L("시간대"), selection: $prefs.timeZoneID) {
+                    Text(L("시스템 설정 따름")).tag("")
+                    Divider()
+                    ForEach(WorldZone.sorted) { Text(verbatim: $0.label(prefs.uiLang)).tag($0.id) }
+                }
+                LabeledContent(L("미리보기")) {
+                    PreviewClock(prefs: prefs).frame(width: 260, height: 90)
+                }
+            } footer: {
+                SettingsFooter(L("다른 시간대를 고르면 시계 아래에 도시 코드가 함께 표시됩니다."))
+            }
+            Section {
+                Toggle(L("날짜 표시"), isOn: $prefs.showDate)
                 if prefs.showDate {
-                    Picker("형식", selection: $prefs.dateStyle) {
+                    Picker(L("형식"), selection: $prefs.dateStyle) {
                         ForEach(DateStyle.allCases) { st in
                             Text(st.label).tag(st)
                         }
                     }
-                    Picker("언어", selection: $prefs.dateLang) {
-                        Text("English").tag(DateLang.en)
-                        Text("한국어").tag(DateLang.ko)
+                    Picker(L("언어"), selection: $prefs.dateLang) {
+                        Text(L("앱 언어와 같게")).tag("app")
+                        Divider()
+                        ForEach(AppLang.allCases) { Text(verbatim: $0.nativeName).tag($0.rawValue) }
                     }
-                    Toggle("요일 표시", isOn: $prefs.showWeekday)
-                    LabeledContent("미리보기") {
+                    Toggle(L("요일 표시"), isOn: $prefs.showWeekday)
+                    LabeledContent(L("미리보기")) {
                         DatePreview(prefs: prefs, style: prefs.dateStyle)
                     }
                 }
             } header: {
-                Text("날짜")
+                Text(L("날짜"))
             } footer: {
                 if prefs.showDate {
-                    SettingsFooter("디지털 숫자 스타일에서는 영문과 숫자를 세그먼트로, 한글은 Pretendard로 표시합니다.")
+                    SettingsFooter(L("디지털 숫자 스타일에서는 영문과 숫자를 세그먼트로, 그 밖의 글자는 일반 서체로 같은 높이에 맞춰 표시합니다."))
                 }
-            }
-
-            Section {
-                Toggle("모든 데스크탑에 표시", isOn: $prefs.allSpaces)
-                Toggle("화면 공유 및 녹화에서 가리기", isOn: $prefs.hideInScreenShare)
-            } header: {
-                Text("표시")
-            } footer: {
-                SettingsFooter("화면 공유·녹화·스크린샷에 시계가 나오지 않습니다.")
             }
         }
         .formStyle(.grouped)
@@ -158,14 +208,15 @@ struct DatePreview: View {
     var body: some View {
         let th = prefs.theme.theme
         let digital = prefs.face == .digital
-        let text = ClockTime.formatDate(Date(), style: style, lang: prefs.dateLang, weekday: prefs.showWeekday, digital: digital)
+        let text = ClockTime.formatDate(Date(), style: style, lang: prefs.dateAppLang, weekday: prefs.showWeekday, digital: digital)
         let h: CGFloat = 13
+        let over: CGFloat = digital ? max(0, Seg14.overhang(text, h: h) - 3) : 0   // 위로 솟는 부호가 잘리지 않게
         let w: CGFloat = digital ? Seg14.width(text, h: h) : TextPath.make(text, font: Fonts.pretendard(15, weight: .medium)).1
         Canvas { ctx, size in
             ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 6), with: .color(th.bg))
             let c = th.glow ? th.fg : th.date
             if digital {
-                let (lit, ghost, txt) = Seg14.paths(text, x: 10, y: (size.height - h) / 2, h: h)
+                let (lit, ghost, txt) = Seg14.paths(text, x: 10, y: (size.height - h + over) / 2, h: h)
                 ctx.fill(ghost, with: .color(c.opacity(th.ghost * 0.8)))
                 ctx.fill(lit, with: .color(c))
                 ctx.fill(txt, with: .color(c))
@@ -174,7 +225,7 @@ struct DatePreview: View {
                 ctx.fill(Path(p).offsetBy(dx: 10, dy: size.height / 2 + 5.5), with: .color(c))
             }
         }
-        .frame(width: ceil(w) + 20, height: 28)
+        .frame(width: ceil(w) + 20, height: ceil(28 + over))
     }
 }
 
@@ -200,49 +251,49 @@ struct AppearanceSettings: View {
                     .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
             }
 
-            Section("테마") {
+            Section(L("테마")) {
                 HStack(spacing: 10) {
                     ForEach(ThemeID.allCases) { id in
                         ThemeCard(id: id, face: prefs.face, selected: prefs.theme == id)
                             .onTapGesture { prefs.theme = id }
                     }
                 }
-                Picker("숫자 스타일", selection: $prefs.face) {
+                Picker(L("숫자 스타일"), selection: $prefs.face) {
                     ForEach(Face.allCases) { Text($0.label).tag($0) }
                 }
             }
 
             Section {
-                SliderRow(title: "크기", value: $prefs.fontSize, range: Prefs.fontSizeRange.lowerBound...200,
-                          minLabel: "작게", maxLabel: "크게", valueText: "\(Int(prefs.fontSize))pt")
-                SliderRow(title: "불투명도", value: $prefs.opacity, range: 0.2...1,
-                          minLabel: "투명", maxLabel: "불투명", valueText: "\(Int((prefs.opacity * 100).rounded()))%")
-                Toggle("화면 가장자리에 붙이기", isOn: $prefs.snap)
+                SliderRow(title: L("크기"), value: $prefs.fontSize, range: Prefs.fontSizeRange.lowerBound...200,
+                          minLabel: L("작게"), maxLabel: L("크게"), valueText: "\(Int(prefs.fontSize))pt")
+                SliderRow(title: L("불투명도"), value: $prefs.opacity, range: 0.2...1,
+                          minLabel: L("투명"), maxLabel: L("불투명"), valueText: "\(Int((prefs.opacity * 100).rounded()))%")
+                Toggle(L("화면 가장자리에 붙이기"), isOn: $prefs.snap)
             } header: {
-                Text("크기 및 위치")
+                Text(L("크기 및 위치"))
             } footer: {
-                SettingsFooter("시계의 모서리나 가장자리를 드래그해도 크기를 바꿀 수 있습니다.")
+                SettingsFooter(L("시계의 모서리나 가장자리를 드래그해도 크기를 바꿀 수 있습니다."))
             }
 
             Section {
-                SliderRow(title: "네온", value: $prefs.glowStrength, range: Prefs.glowStrengthRange, step: 0.1,
-                          minLabel: "끔", maxLabel: "강하게", valueText: "\(Int((prefs.glowStrength * 100).rounded()))%")
-                SliderRow(title: "꺼진 세그먼트", value: $prefs.ghostScale, range: Prefs.ghostScaleRange, step: 0.1,
-                          minLabel: "숨김", maxLabel: "진하게", valueText: "\(Int((prefs.ghostScale * 100).rounded()))%")
-                SliderRow(title: "자간", value: $prefs.letterSpacing, range: Prefs.letterSpacingRange, step: 0.02,
-                          minLabel: "좁게", maxLabel: "넓게",
+                SliderRow(title: L("네온"), value: $prefs.glowStrength, range: Prefs.glowStrengthRange, step: 0.1,
+                          minLabel: L("끔"), maxLabel: L("강하게"), valueText: "\(Int((prefs.glowStrength * 100).rounded()))%")
+                SliderRow(title: L("꺼진 세그먼트"), value: $prefs.ghostScale, range: Prefs.ghostScaleRange, step: 0.1,
+                          minLabel: L("숨김"), maxLabel: L("진하게"), valueText: "\(Int((prefs.ghostScale * 100).rounded()))%")
+                SliderRow(title: L("자간"), value: $prefs.letterSpacing, range: Prefs.letterSpacingRange, step: 0.02,
+                          minLabel: L("좁게"), maxLabel: L("넓게"),
                           valueText: prefs.letterSpacing == 0 ? "0" : String(format: "%+d", Int((prefs.letterSpacing * 100).rounded())))
                 HStack {
                     Spacer()
-                    Button("기본값으로 되돌리기") {
+                    Button(L("기본값으로 되돌리기")) {
                         prefs.glowStrength = 1; prefs.ghostScale = 1; prefs.letterSpacing = 0; prefs.opacity = 0.94
                     }
                     .disabled(isDefault)
                 }
             } header: {
-                Text("디스플레이 효과")
+                Text(L("디스플레이 효과"))
             } footer: {
-                SettingsFooter("네온은 숫자 주변으로 번지는 빛, 꺼진 세그먼트는 숫자 뒤에 희미하게 비치는 8 모양의 진하기입니다.")
+                SettingsFooter(L("네온은 숫자 주변으로 번지는 빛, 꺼진 세그먼트는 숫자 뒤에 희미하게 비치는 8 모양의 진하기입니다."))
             }
         }
         .formStyle(.grouped)
@@ -302,16 +353,17 @@ struct ThemeCard: View {
 // MARK: - 단축키
 
 struct ShortcutSettings: View {
-    private let rows: [(String, [String])] = [
-        ("시계 표시 / 숨기기", ["⌥", "⌘", "T"]),
-        ("초 단위 표시 토글", ["⌥", "⌘", "S"]),
-        ("위치 고정 (클릭 통과) 토글", ["⌥", "⌘", "L"]),
-        ("하루 진행률 토글", ["⌥", "⌘", "P"]),
-        ("전체화면 시계", ["⌥", "⌘", "F"]),
-    ]
+    @ObservedObject var prefs: Prefs
+    private var rows: [(String, [String])] { [
+        (L("시계 표시 / 숨기기"), ["⌥", "⌘", "T"]),
+        (L("초 표시 켜기/끄기"), ["⌥", "⌘", "S"]),
+        (L("위치 고정 (클릭 통과)"), ["⌥", "⌘", "L"]),
+        (L("하루 진행률 켜기/끄기"), ["⌥", "⌘", "P"]),
+        (L("전체화면 시계"), ["⌥", "⌘", "F"]),
+    ] }
     var body: some View {
         Form {
-            Section("전역 단축키") {
+            Section(L("전역 단축키")) {
                 ForEach(rows, id: \.0) { row in
                     LabeledContent(row.0) {
                         HStack(spacing: 4) {
@@ -325,15 +377,16 @@ struct ShortcutSettings: View {
                     }
                 }
             }
-            Section("시계 위 마우스 조작") {
-                LabeledContent("클릭", value: "신호등 버튼 표시")
-                LabeledContent("더블클릭", value: "초 표시 토글")
-                LabeledContent("가장자리·모서리 드래그", value: "크기 조절 (16–160pt)")
-                LabeledContent("스크롤", value: "크기 ±10%")
-                LabeledContent("초록 버튼", value: "전체화면 시계 (Esc로 복귀)")
-                LabeledContent("⌥ + 스크롤", value: "불투명도 ±10%")
-                LabeledContent("드래그 / ⌘ + 드래그", value: "이동(모서리 스냅) / 스냅 없이 이동")
-                LabeledContent("우클릭", value: "빠른 설정 메뉴")
+            Section(L("시계 위 마우스 조작")) {
+                LabeledContent(L("클릭"), value: L("창 버튼 표시"))
+                LabeledContent(L("더블클릭"), value: L("초 표시 켜기/끄기"))
+                LabeledContent(L("가장자리·모서리 드래그"), value: L("크기 조절"))
+                LabeledContent(L("스크롤"), value: L("크기") + " ±10%")
+                LabeledContent(L("초록 버튼"), value: L("전체화면 시계"))
+                LabeledContent("⌥ + " + L("스크롤"), value: L("불투명도") + " ±10%")
+                LabeledContent(L("드래그"), value: L("이동 (가장자리에 붙음)"))
+                LabeledContent("⌘ + " + L("드래그"), value: L("스냅 없이 이동"))
+                LabeledContent(L("우클릭"), value: L("빠른 설정 메뉴"))
             }
         }
         .formStyle(.grouped)
@@ -345,6 +398,7 @@ struct ShortcutSettings: View {
 // MARK: - 정보
 
 struct AboutView: View {
+    @ObservedObject var prefs: Prefs
     var body: some View {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
         VStack(spacing: 10) {
@@ -352,12 +406,12 @@ struct AboutView: View {
                 Image(nsImage: icon).resizable().frame(width: 72, height: 72)
             }
             Text("Tock").font(.system(size: 22, weight: .bold))
-            Text("버전 \(v)").foregroundStyle(.secondary)
-            Text("항상 위에 떠 있는 디지털 시계").font(.system(size: 13))
+            Text(L("버전") + " \(v)").foregroundStyle(.secondary)
+            Text(L("항상 위에 떠 있는 디지털 시계")).font(.system(size: 13))
             Divider().padding(.vertical, 6)
             VStack(spacing: 4) {
-                Text("아이콘: Framework7 Icons — MIT License")
-                Text("서체: Pretendard — SIL Open Font License 1.1")
+                Text(L("아이콘") + ": Framework7 Icons — MIT License")
+                Text(L("서체") + ": Pretendard — SIL Open Font License 1.1")
             }
             .font(.system(size: 11)).foregroundStyle(.secondary)
         }
@@ -381,23 +435,23 @@ struct OnboardingView: View {
             }
             .frame(height: 200)
             VStack(spacing: 6) {
-                Text("Tock이 준비됐어요").font(.system(size: 22, weight: .bold))
-                Text("시계는 항상 모든 창 위에 떠 있어요.").foregroundStyle(.secondary)
+                Text(L("Tock이 준비됐어요")).font(.system(size: 22, weight: .bold))
+                Text(L("시계는 항상 모든 창 위에 떠 있어요.")).foregroundStyle(.secondary)
             }
             .padding(.top, 24)
             VStack(alignment: .leading, spacing: 14) {
-                tip(1, "드래그해서 원하는 곳에 두세요", "화면 모서리에 가까우면 자동으로 붙어요")
-                tip(2, "더블클릭하면 초 단위가 켜지고 꺼져요", "단축키 ⌥⌘S")
-                tip(3, "메뉴 막대의 시계 아이콘에서 모든 설정", "우클릭 메뉴로도 바로 바꿀 수 있어요")
+                tip(1, L("드래그해서 원하는 곳에 두세요"), L("화면 가장자리에 가까우면 자동으로 붙어요"))
+                tip(2, L("더블클릭하면 초가 켜지고 꺼져요"), L("단축키") + " ⌥⌘S")
+                tip(3, L("메뉴 막대의 시계 아이콘에서 모든 설정"), L("우클릭 메뉴로도 바로 바꿀 수 있어요"))
             }
             .padding(.horizontal, 32).padding(.top, 22)
             Spacer()
             HStack {
-                Toggle("로그인 시 자동 실행", isOn: $login)
+                Toggle(L("로그인 시 열기"), isOn: $login)
                     .toggleStyle(.checkbox)
                     .onChange(of: login) { _, v in AppController.launchAtLogin = v }
                 Spacer()
-                Button("시작하기", action: done).keyboardShortcut(.defaultAction).controlSize(.large)
+                Button(L("시작하기"), action: done).keyboardShortcut(.defaultAction).controlSize(.large)
             }
             .padding(.horizontal, 32).padding(.bottom, 24)
         }

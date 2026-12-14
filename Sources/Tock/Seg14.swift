@@ -43,20 +43,37 @@ enum Seg14 {
         return out
     }
 
-    /// 한글 글자 몸통(월·일 등)의 실제 윤곽 높이가 세그먼트 높이와 같아지도록 맞춘 Pretendard.
-    /// 반환: 글꼴과, 글자 몸통이 세그먼트와 같은 위아래에 오도록 하는 베이스라인 위치(윗변 기준).
-    private static var hangulBox: CGRect = {
-        let (p, _) = TextPath.make("월일가", font: Fonts.pretendard(100, weight: .medium))
-        return p.boundingBoxOfPath   // 베이스라인 y=0, 아래쪽 +
-    }()
-    static func fallback(h: CGFloat) -> (font: NSFont, baseline: CGFloat) {
-        let box = hangulBox
-        let size = max(1, 100 * h / max(box.height, 1))
-        let scale = size / 100
-        // 글자 몸통 윗변(box.minY)이 세그먼트 윗변(0)에 오도록
-        return (Fonts.pretendard(size, weight: .medium), -box.minY * scale)
+    /// 문자 체계별 기준 글자. 부호를 뺀 글자 몸통의 윤곽 높이를 세그먼트 높이에 맞춘다.
+    private static func reference(_ s: String) -> String {
+        for u in s.unicodeScalars {
+            switch u.value {
+            case 0xAC00...0xD7A3, 0x1100...0x11FF: return "월일가"
+            case 0x3040...0x30FF, 0x3400...0x9FFF: return "月日年"
+            case 0x0400...0x04FF: return "ПНЕ"       // Д·Щ 처럼 아래로 나온 획은 제외
+            case 0x0E00...0x0E7F: return "กนม"       // 위아래 모음·성조 제외
+            case 0x0900...0x097F: return "कमन"       // 윗줄(시로레카)부터 베이스라인까지
+            default: continue
+            }
+        }
+        return "HXE"
     }
-    static func fallbackFont(h: CGFloat) -> NSFont { fallback(h: h).font }
+    private static var boxes: [String: CGRect] = [:]
+
+    /// 글자 몸통이 세그먼트와 같은 위아래에 오는 글꼴과 베이스라인 위치(윗변 기준).
+    static func fallback(_ s: String, h: CGFloat) -> (font: NSFont, baseline: CGFloat) {
+        let ref = reference(s)
+        let key = Prefs.shared.dateAppLang.rawValue + ref
+        let box = boxes[key] ?? TextPath.make(ref, font: Fonts.pretendard(100, weight: .medium)).0.boundingBoxOfPath
+        boxes[key] = box
+        let size = max(1, 100 * h / max(box.height, 1))
+        return (Fonts.pretendard(size, weight: .medium), -box.minY * size / 100)
+    }
+
+    /// 글자 몸통 위로 솟는 부호(태국어 성조 등)의 높이. 윗줄과 겹치지 않게 간격을 벌리는 데 쓴다.
+    static func overhang(_ s: String, h: CGFloat) -> CGFloat {
+        let box = paths(s, x: 0, y: 0, h: h).text.boundingRect
+        return box.isNull || box.isEmpty ? 0 : max(0, -box.minY)
+    }
 
     static func width(_ s: String, h: CGFloat) -> CGFloat {
         var x: CGFloat = 0
@@ -68,7 +85,7 @@ enum Seg14 {
                 else { x += h * (w + sp); last = h * sp }
             case .space: x += h * space; last = 0
             case .text(let s):
-                x += TextPath.make(s, font: fallbackFont(h: h)).1 + h * 0.12; last = h * 0.12
+                x += TextPath.make(s, font: fallback(s, h: h).font).1 + h * 0.12; last = h * 0.12
             }
         }
         return max(0, x - last) + h * Seg.lean
@@ -125,7 +142,7 @@ enum Seg14 {
             case .space:
                 cx += h * space
             case .text(let s):
-                let fb = fallback(h: h)
+                let fb = fallback(s, h: h)
                 let (p, tw) = TextPath.make(s, font: fb.font)
                 text.addPath(Path(p).offsetBy(dx: cx + h * 0.02, dy: y + fb.baseline))
                 cx += tw + h * 0.12
