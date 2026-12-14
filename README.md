@@ -43,7 +43,7 @@
 | 로그인 시 실행 | **ServiceManagement** `SMAppService` |
 | 글자 · 아이콘 | **Core Text** — 글리프를 경로로 변환해 Pretendard 숫자와 Framework7 아이콘을 정확한 위치에 그림 |
 | 상태 저장 | `ObservableObject` + Combine, `UserDefaults` |
-| 디자인 | 기획 · 디자인 시스템 · 하이파이 와이어프레임 · README 헤더를 Python으로 생성한 SVG로 제작 |
+| 디자인 | 기획 · 디자인 시스템 · 하이파이 와이어프레임은 Python으로 생성한 SVG, README 헤더는 실제 앱 화면 코드로 렌더링 |
 | 리소스 | [Pretendard](https://github.com/orioncactus/pretendard) 서체, [Framework7 Icons](https://github.com/framework7io/framework7-icons) |
 
 7-세그먼트(시각)·14-세그먼트(날짜) 숫자는 서체가 아니라 다각형·선을 직접 그려서, 획 두께·기울기·꺼진 세그먼트·자간·네온을 자유롭게 조절합니다.
