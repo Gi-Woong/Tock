@@ -15,6 +15,7 @@ enum Seg {
     static let map: [Character: String] = [
         "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd",
         "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg", " ": "",
+        "-": "g", "d": "bcdeg",   // 초과 시간(−), 일 단위(d)
     ]
 
     /// track: 자간 조절값(높이 비율). 숫자 사이 간격에 더해지고, 콜론 칸에는 절반만.
@@ -168,53 +169,82 @@ struct ClockConfig: Equatable {
     var progress: Bool
     var hourMode: HourMode
     var ampmStyle: AmPmStyle
+    var mode: Mode
+
+    /// 화면에 들어가는 최대 글자 크기. 자릿수가 늘어 시계가 화면보다 넓어질 때만 걸린다 (저장된 크기는 그대로)
+    static var screenLimit: Double = .infinity
+    static func fittedFontSize(_ p: Prefs) -> CGFloat { CGFloat(min(p.fontSize, max(screenLimit, Prefs.fontSizeRange.lowerBound))) }
 
     init(_ p: Prefs) {
-        theme = p.theme; face = p.face; fontSize = CGFloat(p.fontSize); seconds = p.seconds; date = p.showsDateRow; millis = p.seconds && p.millis; track = CGFloat(p.letterSpacing)
+        let eng = TimerEngine.shared
+        mode = p.mode
+        theme = p.theme; face = p.face; fontSize = ClockConfig.fittedFontSize(p); seconds = p.seconds; millis = p.seconds && p.millis; track = CGFloat(p.letterSpacing)
+        date = p.mode != .clock || p.showsDateRow || eng.timerActive || eng.stopwatchActive
         let base = p.theme.theme
         neon = CGFloat(p.glowStrength) * (base.glow ? 1 : (base.isLight ? 0.3 : 0.5))
-        progress = p.progress; hourMode = p.hourMode; ampmStyle = p.ampmStyle
+        progress = p.mode == .clock ? p.progress : p.mode == .timer
+        hourMode = p.hourMode; ampmStyle = p.ampmStyle
     }
 }
 
 struct ClockLayout {
     static let titleBar: CGFloat = 28
 
-    let fs, h, hs, px, py, ampmW, hmW, secW, dateH, dateW, dateSegH, progH, top, width, height, radius: CGFloat
+    let fs, h, hs, px, py, ampmW, dayW, hmW, secW, dateH, dateW, dateSegH, progH, top, width, height, radius: CGFloat
+    /// 아래 줄: 앞 아이콘 칸 폭, 본문 폭, 뒤(아이콘+글자) 시작 위치
+    let iconW, labelW, extraX: CGFloat
 
     init(_ c: ClockConfig, time: ClockTime, active: Bool) {
         fs = c.fontSize
         let digital = c.face == .digital
-        h = digital ? fs * 0.85 : fs * 0.78
-        hs = digital ? h * 0.5 : h * 0.55
+        let h = digital ? fs * 0.85 : fs * 0.78
+        let hs = digital ? h * 0.5 : h * 0.55
+        self.h = h; self.hs = hs
+        let fs = fs
         px = max(h * 0.42, 12)
         py = max(h * 0.36, 8)
-        let hm = time.hourText + ":" + time.minuteText
+        let hm = time.mainText
         if digital {
             hmW = Seg.width(hm, h: h, track: c.track)
-            secW = c.seconds ? Seg.width(time.secondText, h: hs, track: c.track) : 0
+            secW = time.smallText.map { Seg.width($0, h: hs, track: c.track) } ?? 0
         } else {
             let k = c.track * h * 0.6, ks = c.track * hs * 0.6
             hmW = TextPath.make(hm, font: TextPath.pretendard(capHeight: h), kern: k).1 - k
-            secW = c.seconds ? TextPath.make(time.secondText, font: TextPath.pretendard(capHeight: hs, weight: .medium), kern: ks).1 - ks : 0
+            secW = time.smallText.map { TextPath.make($0, font: TextPath.pretendard(capHeight: hs, weight: .medium), kern: ks).1 - ks } ?? 0
         }
+        if let d = time.dayText {
+            let unit = digital ? Seg.width("d", h: hs * 0.8) : TextPath.make("d", font: TextPath.pretendard(capHeight: hs * 0.8, weight: .medium)).1
+            let num = digital ? Seg.width(d, h: h, track: c.track) : TextPath.make(d, font: TextPath.pretendard(capHeight: h)).1
+            dayW = num + h * 0.10 + unit + h * 0.34
+        } else { dayW = 0 }
         ampmW = time.ampmLabels.isEmpty ? 0
             : AmPmLabels.make(time.ampmLabels, size: max(h * 0.30, 10) * (digital ? 1 : 1.1)).width + h * 0.22
         if c.date {
+            let textW: (String) -> CGFloat
+            let lh: CGFloat
             if digital {
                 dateSegH = max(fs * 0.24, 8)
+                lh = dateSegH
                 let gap = max(fs * 0.16, 6)
-                dateH = dateSegH + max(gap, Seg14.overhang(time.dateText, h: dateSegH) + gap * 0.6)
-                dateW = Seg14.width(time.dateText, h: dateSegH)
+                dateH = dateSegH + max(gap, Seg14.overhang(time.dateText + (time.extraText ?? ""), h: dateSegH) + gap * 0.6)
+                textW = { Seg14.width($0, h: lh) }
             } else {
                 dateSegH = 0
+                lh = round(fs * 0.3) * 0.72
                 dateH = fs * 0.34 + 8
-                dateW = TextPath.make(time.dateText, font: Fonts.pretendard(round(fs * 0.3), weight: .medium)).1
+                textW = { TextPath.make($0, font: Fonts.pretendard(round(fs * 0.3), weight: .medium)).1 }
             }
-        } else { dateH = 0; dateW = 0; dateSegH = 0 }
-        progH = c.progress ? h * 0.32 + max(h * 0.30, 11) : 0
+            iconW = time.labelIcon != nil ? lh * 1.9 : 0
+            labelW = time.dateText.isEmpty ? 0 : textW(time.dateText)
+            extraX = iconW + labelW + (labelW > 0 ? lh * 1.2 : 0)
+            let extraW = time.extraText.map { (time.extraIcon != nil ? lh * 1.7 : 0) + textW($0) } ?? 0
+            dateW = time.extraText != nil ? extraX + extraW : iconW + labelW
+        } else { dateH = 0; dateW = 0; dateSegH = 0; iconW = 0; labelW = 0; extraX = 0 }
+        if c.progress {
+            progH = c.mode == .timer ? h * 0.2 + max(h * 0.12, 4) + h * 0.06 : h * 0.32 + max(h * 0.30, 11)
+        } else { progH = 0 }
         top = 0   // 신호등은 시계 위 별도 캡슐(아일랜드)에 표시
-        var w = px * 2 + ampmW + hmW + (c.seconds ? h * 0.22 + secW : 0)
+        var w = px * 2 + ampmW + dayW + hmW + (time.smallText != nil ? h * 0.22 + secW : 0)
         w = max(w, px * 2 + dateW)
         width = ceil(w)
         height = ceil(top + py * 2 + h + dateH + progH)
@@ -270,68 +300,128 @@ struct ClockCanvas: View {
                 x += L.ampmW
             }
 
-            // 주변광 (시·분·초 영역)
-            let litW = L.hmW + (config.seconds ? L.h * 0.22 + L.secW : 0)
-            ambient(&ctx, clip: chrome ? bg : nil, rect: CGRect(x: x, y: y, width: litW, height: L.h), color: th.fg, h: L.h)
+            // 숫자 색: 일시정지 깜빡임 · 초과는 흐리게
+            let fg = th.fg.opacity(time.dim), sec = th.sec.opacity(time.dim)
 
-            // 시:분 (+ 초)
+            // 주변광 (시·분·초 영역)
+            let litW = L.dayW + L.hmW + (time.smallText != nil ? L.h * 0.22 + L.secW : 0)
+            ambient(&ctx, clip: chrome ? bg : nil, rect: CGRect(x: x, y: y, width: litW, height: L.h), color: th.fg.opacity(time.dim), h: L.h)
+
+            // 일 (큰 숫자 + 작은 d)
+            if let d = time.dayText {
+                if digital {
+                    let (dl, dg) = Seg.paths(d, x: x, y: y, h: L.h, track: config.track)
+                    let nw = Seg.width(d, h: L.h, track: config.track)
+                    let uh = L.hs * 0.8
+                    let (ul, _) = Seg.paths("d", x: x + nw + L.h * 0.10, y: y + L.h - uh, h: uh)
+                    ctx.fill(dg, with: .color(th.fg.opacity(th.ghost)))
+                    glow(&ctx, dl, fg, radius: L.h * Seg.t * 0.9)
+                    ctx.fill(dl, with: .color(fg))
+                    glow(&ctx, ul, sec, radius: uh * Seg.t * 0.9)
+                    ctx.fill(ul, with: .color(sec))
+                } else {
+                    let (dp, dw) = TextPath.make(d, font: TextPath.pretendard(capHeight: L.h))
+                    let (up, _) = TextPath.make("d", font: TextPath.pretendard(capHeight: L.hs * 0.8, weight: .medium))
+                    ctx.fill(Path(dp).offsetBy(dx: x, dy: y + L.h), with: .color(fg))
+                    ctx.fill(Path(up).offsetBy(dx: x + dw + L.h * 0.10, dy: y + L.h), with: .color(sec))
+                }
+                x += L.dayW
+            }
+
+            // 큰 숫자 (+ 작은 숫자)
             if digital {
-                let hm = time.hourText + ":" + time.minuteText
-                let (lit, ghost) = Seg.paths(hm, x: x, y: y, h: L.h, colonOn: time.colonOn, track: config.track)
+                let (lit, ghost) = Seg.paths(time.mainText, x: x, y: y, h: L.h, colonOn: time.colonOn, track: config.track)
                 ctx.fill(ghost, with: .color(th.fg.opacity(th.ghost)))
-                glow(&ctx, lit, th.fg, radius: L.h * Seg.t * 0.9)
-                ctx.fill(lit, with: .color(th.fg))
-                if config.seconds {
+                glow(&ctx, lit, fg, radius: L.h * Seg.t * 0.9)
+                ctx.fill(lit, with: .color(fg))
+                if let small = time.smallText {
                     let sx = x + L.hmW + L.h * 0.22
-                    let (sl, sg) = Seg.paths(time.secondText, x: sx, y: y + L.h - L.hs, h: L.hs, track: config.track)
+                    let (sl, sg) = Seg.paths(small, x: sx, y: y + L.h - L.hs, h: L.hs, track: config.track)
                     ctx.fill(sg, with: .color(th.sec.opacity(th.ghost)))
-                    glow(&ctx, sl, th.sec, radius: L.hs * Seg.t * 0.9)
-                    ctx.fill(sl, with: .color(th.sec))
+                    glow(&ctx, sl, sec, radius: L.hs * Seg.t * 0.9)
+                    ctx.fill(sl, with: .color(sec))
                 }
             } else {
                 let font = TextPath.pretendard(capHeight: L.h)
                 let base = y + L.h
                 let k = config.track * L.h * 0.6
-                let (hp, hw) = TextPath.make(time.hourText, font: font, kern: k)
-                let (cp, cw) = TextPath.make(":", font: font, kern: k)
-                let (mp, _) = TextPath.make(time.minuteText, font: font, kern: k)
-                var hmLit = Path(hp).offsetBy(dx: x, dy: base)
-                hmLit.addPath(Path(mp).offsetBy(dx: x + hw + cw, dy: base))
-                if time.colonOn { hmLit.addPath(Path(cp).offsetBy(dx: x + hw, dy: base)) }
-                glow(&ctx, hmLit, th.fg, radius: L.h * 0.08)
-                ctx.fill(Path(hp).offsetBy(dx: x, dy: base), with: .color(th.fg))
-                ctx.fill(Path(cp).offsetBy(dx: x + hw, dy: base), with: .color(th.fg.opacity(time.colonOn ? 1 : 0.2)))
-                ctx.fill(Path(mp).offsetBy(dx: x + hw + cw, dy: base), with: .color(th.fg))
-                if config.seconds {
+                // 마지막 콜론만 깜빡임 (시계 시:분)
+                let parts = time.mainText.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+                var cx = x
+                var all = Path()
+                for (i, part) in parts.enumerated() {
+                    if i > 0 {
+                        let (cp, cw) = TextPath.make(":", font: font, kern: k)
+                        let on = time.colonOn || i < parts.count - 1
+                        ctx.fill(Path(cp).offsetBy(dx: cx, dy: base), with: .color(fg.opacity(on ? 1 : 0.2)))
+                        if on { all.addPath(Path(cp).offsetBy(dx: cx, dy: base)) }
+                        cx += cw
+                    }
+                    let (pp, pw) = TextPath.make(part, font: font, kern: k)
+                    ctx.fill(Path(pp).offsetBy(dx: cx, dy: base), with: .color(fg))
+                    all.addPath(Path(pp).offsetBy(dx: cx, dy: base))
+                    cx += pw
+                }
+                glow(&ctx, all, fg, radius: L.h * 0.08)
+                if let small = time.smallText {
                     let sf = TextPath.pretendard(capHeight: L.hs, weight: .medium)
-                    let (sp, _) = TextPath.make(time.secondText, font: sf, kern: config.track * L.hs * 0.6)
-                    glow(&ctx, Path(sp).offsetBy(dx: x + L.hmW + L.h * 0.22, dy: base), th.sec, radius: L.hs * 0.08)
-                    ctx.fill(Path(sp).offsetBy(dx: x + L.hmW + L.h * 0.22, dy: base), with: .color(th.sec))
+                    let (sp, _) = TextPath.make(small, font: sf, kern: config.track * L.hs * 0.6)
+                    glow(&ctx, Path(sp).offsetBy(dx: x + L.hmW + L.h * 0.22, dy: base), sec, radius: L.hs * 0.08)
+                    ctx.fill(Path(sp).offsetBy(dx: x + L.hmW + L.h * 0.22, dy: base), with: .color(sec))
                 }
             }
 
-            // 날짜
+            // 아래 줄: [아이콘] 날짜·문구 [아이콘 + 남은 시간·랩 구간]
             var by = y + L.h
             if config.date {
-                if digital {
-                    let dh = L.dateSegH
-                    let (dl, dg, dt) = Seg14.paths(time.dateText, x: L.px, y: by + L.dateH - dh, h: dh)
-                    let c = th.glow ? th.fg : th.date
-                    ctx.fill(dg, with: .color(c.opacity(th.ghost * 0.8)))
-                    glow(&ctx, dl, c, radius: dh * Seg14.t * 0.8)
-                    ctx.fill(dl, with: .color(c.opacity(th.glow ? 0.85 : 1)))
-                    ctx.fill(dt, with: .color(c.opacity(th.glow ? 0.85 : 1)))
-                } else {
-                    let df = Fonts.pretendard(round(L.fs * 0.3), weight: .medium)
-                    let (p, _) = TextPath.make(time.dateText, font: df)
-                    ctx.fill(Path(p).offsetBy(dx: L.px, dy: by + L.fs * 0.34 + 4), with: .color(th.date))
+                let c = digital ? (th.glow ? th.fg : th.date) : th.date
+                let op: Double = digital && th.glow ? 0.85 : 1
+                let lh: CGFloat = digital ? L.dateSegH : round(L.fs * 0.3) * 0.72
+                let top: CGFloat = digital ? by + L.dateH - lh : by + L.fs * 0.34 + 4 - lh
+                func icon(_ name: String, at x0: CGFloat, color: Color) {
+                    guard let p = F7.path(name) else { return }
+                    let size = lh * 1.35, k = size / 56
+                    let t = CGAffineTransform(translationX: x0 + lh * 0.65 - size / 2, y: top + lh / 2 - size / 2).scaledBy(x: k, y: k)
+                    ctx.fill(Path(p).applying(t), with: .color(color))
+                }
+                func text(_ s: String, at x0: CGFloat, color: Color) {
+                    if digital {
+                        let (dl, dg, dt) = Seg14.paths(s, x: x0, y: top, h: lh)
+                        ctx.fill(dg, with: .color(color.opacity(th.ghost * 0.8)))
+                        glow(&ctx, dl, color, radius: lh * Seg14.t * 0.8)
+                        ctx.fill(dl, with: .color(color))
+                        ctx.fill(dt, with: .color(color))
+                    } else {
+                        let (p, _) = TextPath.make(s, font: Fonts.pretendard(round(L.fs * 0.3), weight: .medium))
+                        ctx.fill(Path(p).offsetBy(dx: x0, dy: top + lh), with: .color(color))
+                    }
+                }
+                if let ic = time.labelIcon { icon(ic, at: L.px, color: c.opacity(op)) }
+                if !time.dateText.isEmpty { text(time.dateText, at: L.px + L.iconW, color: c.opacity(op)) }
+                if let ex = time.extraText {
+                    var ex0 = L.px + (time.dateText.isEmpty && time.labelIcon == nil ? 0 : L.extraX)
+                    let ec = time.mode == .clock ? th.fg : th.sec
+                    if let ei = time.extraIcon { icon(ei, at: ex0, color: ec); ex0 += lh * 1.7 }
+                    text(ex, at: ex0, color: ec)
                 }
                 by += L.dateH
             }
 
-            // 하루 진행률
+            // 막대: 시계 = 하루 진행률, 타이머 = 남은 시간
             if config.progress {
-                drawProgress(&ctx, x: L.px, y: by, w: L.width - L.px * 2, h: L.h, pct: time.dayFraction * 100, th: th, digital: digital)
+                if config.mode == .timer {
+                    drawTimerBar(&ctx, x: L.px, y: by + L.h * 0.2, w: L.width - L.px * 2, h: L.h, frac: time.bar ?? 1, marks: time.barMarks, th: th, digital: digital)
+                } else {
+                    drawProgress(&ctx, x: L.px, y: by, w: L.width - L.px * 2, h: L.h, pct: time.dayFraction * 100, th: th, digital: digital)
+                }
+            }
+
+            // 끝남: 판 전체 깜빡임 · 미리 알림: 테두리 한 번
+            if time.flash {
+                ctx.fill(bg, with: .color(th.fg.opacity(0.22)))
+                ctx.stroke(Path(roundedRect: bgRect.insetBy(dx: 1.5, dy: 1.5), cornerRadius: L.radius - 1.5), with: .color(th.fg.opacity(0.8)), lineWidth: 3)
+            } else if time.pulse {
+                ctx.stroke(Path(roundedRect: bgRect.insetBy(dx: 1, dy: 1), cornerRadius: L.radius - 1), with: .color(th.fg.opacity(0.6)), lineWidth: 2)
             }
         }
         .frame(width: L.width, height: L.height)
@@ -360,6 +450,36 @@ struct ClockCanvas: View {
             if let clip { l.clip(to: clip) }
             l.addFilter(.blur(radius: h * 0.75))
             l.fill(Path(roundedRect: rect, cornerRadius: h * 0.3), with: .color(color.opacity(min(0.35, 0.11 * n))))
+        }
+    }
+
+    /// 타이머 막대: 20칸(디지털) 또는 얇은 바. 남은 만큼 켜지고, 미리 알림 시점에 눈금
+    private func drawTimerBar(_ ctx: inout GraphicsContext, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, frac: Double, marks: [Double], th: Theme, digital: Bool) {
+        let ch = max(h * 0.12, 4)
+        if digital {
+            let n = 20
+            let g = max(1.5, w * 0.008)
+            let cw = (w - g * CGFloat(n - 1)) / CGFloat(n)
+            let lit = frac * Double(n)
+            var off = Path(), on = Path()
+            for i in 0..<n {
+                let r = CGRect(x: x + CGFloat(i) * (cw + g), y: y, width: cw, height: ch)
+                off.addRoundedRect(in: r, cornerSize: CGSize(width: 1, height: 1))
+                let f = min(max(lit - Double(i), 0), 1)
+                if f > 0 { on.addRoundedRect(in: CGRect(x: r.minX, y: r.minY, width: r.width * f, height: r.height), cornerSize: CGSize(width: 1, height: 1)) }
+            }
+            ctx.fill(off, with: .color(th.fg.opacity(th.ghost * 1.4)))
+            glow(&ctx, on, th.fg, radius: ch * 0.6)
+            ctx.fill(on, with: .color(th.fg))
+        } else {
+            let bh = max(h * 0.09, 3)
+            let cy = y + ch / 2
+            ctx.fill(Path(roundedRect: CGRect(x: x, y: cy - bh / 2, width: w, height: bh), cornerRadius: bh / 2), with: .color(th.fg.opacity(0.14)))
+            ctx.fill(Path(roundedRect: CGRect(x: x, y: cy - bh / 2, width: w * frac, height: bh), cornerRadius: bh / 2), with: .color(th.fg.opacity(0.9)))
+        }
+        for m in marks {
+            let mx = x + w * m
+            ctx.fill(Path(roundedRect: CGRect(x: mx - 0.75, y: y - ch * 0.6, width: 1.5, height: ch * 2.2), cornerRadius: 0.75), with: .color(th.date))
         }
     }
 

@@ -127,14 +127,16 @@ final class Prefs: ObservableObject {
     @Published var clockVisible: Bool = load("clockVisible", true) { didSet { d.set(clockVisible, forKey: "clockVisible") } }
     @Published var seconds: Bool = load("seconds", true) { didSet { d.set(seconds, forKey: "seconds") } }
     @Published var showDate: Bool = load("showDate", false) { didSet { d.set(showDate, forKey: "showDate") } }
-    /// 자간: 숫자 사이 간격 조절(글자 높이 비율). 0 = 기본, -0.2(좁게) … +0.5(넓게)
-    @Published var letterSpacing: Double = load("letterSpacing", 0.0) { didSet { d.set(letterSpacing, forKey: "letterSpacing") } }
+    /// 자간: 숫자 사이 간격 조절(글자 높이 비율). -0.1 = 기본, -0.2(좁게) … +0.5(넓게)
+    static let defaultLetterSpacing = -0.1
+    static let defaultGhostScale = 0.5
+    @Published var letterSpacing: Double = load("letterSpacing", Prefs.defaultLetterSpacing) { didSet { d.set(letterSpacing, forKey: "letterSpacing") } }
     static let letterSpacingRange: ClosedRange<Double> = -0.2...0.5
     /// 전체화면 시계 크기: 1.0 = 숫자가 화면 가장자리에 닿는 최대 크기
     @Published var fullscreenScale: Double = load("fullscreenScale", 0.8) { didSet { d.set(fullscreenScale, forKey: "fullscreenScale") } }
     static let fullscreenScaleRange: ClosedRange<Double> = 0.2...1.0
-    /// 꺼진 세그먼트 대비: 0 = 안 보임, 1 = 테마 기본, 3 = 진하게
-    @Published var ghostScale: Double = load("ghostScale", 1.0) { didSet { d.set(ghostScale, forKey: "ghostScale") } }
+    /// 꺼진 세그먼트 대비: 0 = 안 보임, 1 = 테마 본래 진하기, 3 = 진하게 (기본 0.5)
+    @Published var ghostScale: Double = load("ghostScale", Prefs.defaultGhostScale) { didSet { d.set(ghostScale, forKey: "ghostScale") } }
     static let ghostScaleRange: ClosedRange<Double> = 0...3
     /// 네온(빛 번짐) 강도: 0 = 끔, 1 = 기본, 2 = 최대
     @Published var glowStrength: Double = load("glowStrength", 1.0) { didSet { d.set(glowStrength, forKey: "glowStrength") } }
@@ -190,6 +192,27 @@ final class Prefs: ObservableObject {
     @Published var hourMode: HourMode = loadEnum("hourMode", .h24) { didSet { d.set(hourMode.rawValue, forKey: "hourMode") } }
     @Published var ampmStyle: AmPmStyle = loadEnum("ampmStyle", .en) { didSet { d.set(ampmStyle.rawValue, forKey: "ampmStyle") } }
 
+    // MARK: 타이머 · 스톱워치
+    @Published var mode: Mode = loadEnum("mode", .clock) { didSet { d.set(mode.rawValue, forKey: "mode") } }
+    /// 밀리초 3자리 (타이머)
+    @Published var timerMillis: Bool = load("timerMillis", false) { didSet { d.set(timerMillis, forKey: "timerMillis") } }
+    /// 끝나기 전 알림 (초). 기본 1분 전
+    @Published var preAlerts: [Int] = load("preAlerts", [60]) { didSet { d.set(preAlerts, forKey: "preAlerts") } }
+    @Published var timerSound: TimerSound = loadEnum("timerSound", .chime) { didSet { d.set(timerSound.rawValue, forKey: "timerSound") } }
+    /// 끝날 때 소리를 끌 때까지 반복(최대 1분)
+    @Published var soundRepeat: Bool = load("soundRepeat", true) { didSet { d.set(soundRepeat, forKey: "soundRepeat") } }
+    @Published var timerNotify: Bool = load("timerNotify", true) { didSet { d.set(timerNotify, forKey: "timerNotify") } }
+    @Published var timerFlash: Bool = load("timerFlash", true) { didSet { d.set(timerFlash, forKey: "timerFlash") } }
+    @Published var timerOvertime: Bool = load("timerOvertime", true) { didSet { d.set(timerOvertime, forKey: "timerOvertime") } }
+    /// 프리셋 (초)
+    @Published var presets: [Int] = load("presets", [60, 180, 300, 600, 900, 1500, 1800, 3600]) { didSet { d.set(presets, forKey: "presets") } }
+    @Published var recentDurations: [Int] = load("recentDurations", []) { didSet { d.set(recentDurations, forKey: "recentDurations") } }
+    /// 스톱워치 1/100초
+    @Published var stopwatchCentis: Bool = load("stopwatchCentis", true) { didSet { d.set(stopwatchCentis, forKey: "stopwatchCentis") } }
+    @Published var lapsVisible: Bool = load("lapsVisible", true) { didSet { d.set(lapsVisible, forKey: "lapsVisible") } }
+    /// 메뉴 막대 아이콘 옆에 남은 시간
+    @Published var menuBarRemaining: Bool = load("menuBarRemaining", true) { didSet { d.set(menuBarRemaining, forKey: "menuBarRemaining") } }
+
 
     /// 시계 창 왼쪽 위 모서리(화면 좌표). nil이면 기본 위치(우상단).
     var savedTopLeft: CGPoint? {
@@ -207,15 +230,30 @@ final class Prefs: ObservableObject {
 // MARK: - Time
 
 struct ClockTime {
-    let hourText: String      // "14" / " 2" (디지털 12시간제) / "2" (Pretendard 12시간제)
-    let minuteText: String
-    let secondText: String    // "27" 또는 밀리초 표시 시 "27.483"
-    let ampm: String?         // "AM" / "PM" 또는 앱 언어 표기
-    let ampmLabels: [String]  // [오전, 오후] 표기. 24시간제면 빈 배열
-    let isPM: Bool
-    let dateText: String
-    let dayFraction: Double   // 0...1
-    let colonOn: Bool
+    var hourText: String      // "14" / " 2" (디지털 12시간제) / "2" (Pretendard 12시간제)
+    var minuteText: String
+    var secondText: String    // "27" 또는 밀리초 표시 시 "27.483"
+    var ampm: String?         // "AM" / "PM" 또는 앱 언어 표기
+    var ampmLabels: [String]  // [오전, 오후] 표기. 24시간제면 빈 배열
+    var isPM: Bool
+    var dateText: String
+    var dayFraction: Double   // 0...1
+    var colonOn: Bool
+
+    // 그리기에 쓰는 일반화된 값 (시계 · 타이머 · 스톱워치 공통)
+    var mode: Mode = .clock
+    var mainText: String = ""         // 큰 숫자: "14:27", "04:37", "1:24:37"
+    var dayText: String? = nil        // 1일 이상일 때 일 수 (큰 숫자 앞, 작은 d)
+    var smallText: String? = nil      // 작은 숫자: 초 · 밀리초 · 1/100초
+    var labelIcon: String? = nil      // 아래 줄 앞 아이콘
+    var extraIcon: String? = nil      // 아래 줄 뒤에 붙는 아이콘 + 글자 (시계 모드에서 돌아가는 타이머)
+    var extraText: String? = nil
+    var bar: Double? = nil            // 타이머 남은 비율 (막대)
+    var barMarks: [Double] = []       // 미리 알림 눈금 (막대 위치 0...1)
+    var dim: Double = 1               // 숫자 밝기 (일시정지 깜빡임 · 초과)
+    var flash = false                 // 끝남: 판 전체 깜빡임
+    var pulse = false                 // 미리 알림: 테두리 한 번
+    var hasLabelRow: Bool { !dateText.isEmpty || extraText != nil }
 
     init(date: Date, prefs: Prefs, reduceMotion: Bool) {
         var cal = Calendar(identifier: .gregorian)
@@ -245,6 +283,112 @@ struct ClockTime {
         dateText = [prefs.zone?.code, day].compactMap { $0 }.joined(separator: "  ")
         dayFraction = (Double(h * 3600 + m * 60 + s) + frac) / 86400
         colonOn = !prefs.blinkColon || reduceMotion || frac < 0.5
+        mainText = hourText + ":" + minuteText
+        smallText = prefs.seconds ? secondText : nil
+        mode = prefs.mode
+        let eng = TimerEngine.shared
+        switch prefs.mode {
+        case .clock:
+            // 시계로 돌아와도 재던 시간은 아래 줄 뒤에 작게
+            if eng.timerActive {
+                extraIcon = "timer"
+                extraText = TimeFormat.text(eng.remaining(at: date), up: true)
+            } else if eng.stopwatchActive {
+                extraIcon = "stopwatch"
+                extraText = TimeFormat.text(eng.elapsed(at: date))
+            }
+        case .timer: applyTimer(eng, date: date, prefs: prefs, reduceMotion: reduceMotion)
+        case .stopwatch: applyStopwatch(eng, date: date, prefs: prefs, reduceMotion: reduceMotion)
+        }
+    }
+
+    /// 아래 줄 문구: 영문은 14-세그먼트로 보이도록 대문자, 라틴 문자는 악센트를 뺌
+    static func label(_ key: String, _ prefs: Prefs) -> String {
+        let s = L(key)
+        let lang = prefs.uiLang
+        return prefs.face == .digital ? segmentText(s, lang: lang) : s
+    }
+
+    private mutating func clearClockParts() {
+        ampm = nil; ampmLabels = []; colonOn = true
+    }
+
+    private mutating func applyTimer(_ eng: TimerEngine, date: Date, prefs: Prefs, reduceMotion: Bool) {
+        clearClockParts()
+        let left = eng.remaining(at: date)
+        let p = TimeFormat.parts(abs(left), frac: prefs.timerMillis ? 3 : 0, up: left >= 0)
+        mainText = (left < 0 ? "-" : "") + p.main
+        dayText = p.day
+        smallText = p.small
+        labelIcon = "timer"
+        let blink = !reduceMotion && date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) < 0.5
+        switch eng.phase {
+        case .idle:
+            dateText = ClockTime.label("타이머", prefs)
+        case .running:
+            let end = date.addingTimeInterval(left)
+            dateText = ClockTime.label("종료", prefs) + " " + ClockTime.endText(end, prefs)
+            if let pa = eng.preAlert {
+                pulse = true
+                labelIcon = "alarm"
+                let m = pa.seconds / 60
+                let raw = pa.seconds % 60 == 0 ? String(format: L("%d분 남음"), m) : String(format: L("%d초 남음"), pa.seconds)
+                dateText = prefs.face == .digital ? ClockTime.segmentText(raw, lang: prefs.uiLang) : raw
+            }
+        case .paused:
+            labelIcon = "pause_fill"
+            dateText = ClockTime.label("일시정지", prefs)
+            dim = blink || reduceMotion ? 1 : 0.35
+        case .finished:
+            labelIcon = "bell_fill"
+            let over = -left
+            if over < 60 || !prefs.timerOvertime {
+                mainText = "00:00"; dayText = nil; smallText = prefs.timerMillis ? "000" : nil
+                dateText = ClockTime.label("시간 끝", prefs)
+                flash = prefs.timerFlash && blink
+            } else {
+                dateText = ClockTime.label("초과", prefs)
+                dim = 0.6
+            }
+        }
+        let total = max(eng.duration, 1)
+        bar = min(1, max(0, left / total))
+        barMarks = prefs.preAlerts.filter { Double($0) < total }.map { Double($0) / total }
+    }
+
+    private mutating func applyStopwatch(_ eng: TimerEngine, date: Date, prefs: Prefs, reduceMotion: Bool) {
+        clearClockParts()
+        let t = eng.elapsed(at: date)
+        let p = TimeFormat.parts(t, frac: prefs.stopwatchCentis ? 2 : 0, up: false)
+        mainText = p.main
+        dayText = p.day
+        smallText = p.small
+        labelIcon = "stopwatch"
+        let blink = !reduceMotion && date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) < 0.5
+        if !eng.stopwatchActive {
+            dateText = ClockTime.label("스톱워치", prefs)
+        } else if !eng.swRunning {
+            labelIcon = "pause_fill"
+            dateText = ClockTime.label("일시정지", prefs)
+            dim = blink || reduceMotion ? 1 : 0.35
+        } else {
+            let lapStart = eng.laps.last ?? 0
+            dateText = "LAP \(eng.laps.count + 1)"
+            extraText = TimeFormat.text(t - lapStart, frac: prefs.stopwatchCentis ? 2 : 0)
+        }
+    }
+
+    /// 끝나는 시각: 12시간제면 2:32PM
+    static func endText(_ d: Date, _ prefs: Prefs) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = prefs.timeZone
+        let c = cal.dateComponents([.hour, .minute], from: d)
+        let h = c.hour ?? 0, m = c.minute ?? 0
+        if prefs.hourMode == .h12 {
+            let lab = ampmLabels(prefs.ampmStyle, lang: prefs.uiLang)[h >= 12 ? 1 : 0]
+            return String(format: "%d:%02d", h % 12 == 0 ? 12 : h % 12, m) + lab
+        }
+        return String(format: "%02d:%02d", h, m)
     }
 
     static func ampmLabels(_ style: AmPmStyle, lang: AppLang) -> [String] {
@@ -280,7 +424,7 @@ struct ClockTime {
         return segmentText(s.replacingOccurrences(of: ",", with: ""), lang: lang)
     }
 
-    private static func segmentText(_ s: String, lang: AppLang) -> String {
+    static func segmentText(_ s: String, lang: AppLang) -> String {
         // 세그먼트에는 악센트가 없으므로 라틴 문자는 기본 글자로 (DÉC. → DEC.)
         return (lang.isLatin ? s.folding(options: .diacriticInsensitive, locale: lang.locale) : s).uppercased(with: lang.locale)
     }

@@ -16,13 +16,13 @@ enum Seg14 {
     //  e/m\c      l = 왼아래 대각, m = 아래 가운데, n = 오른아래 대각
     //   ─d─
     static let map: [Character: String] = [
-        "0": "abcdefkl", "1": "bck", "2": "abghed", "3": "abhcd", "4": "fghbc", "5": "afghcd",
+        "0": "abcdefkl", "1": "bck", "2": "abghed", "3": "abghcd", "4": "fghbc", "5": "afghcd",
         "6": "afedcgh", "7": "abc", "8": "abcdefgh", "9": "abcdfgh",
         "A": "abcefgh", "B": "abcdhjm", "C": "adef", "D": "abcdjm", "E": "adefg", "F": "aefg",
         "G": "acdefh", "H": "bcefgh", "I": "adjm", "J": "bcde", "K": "efgkn", "L": "def",
         "M": "bcefik", "N": "bcefin", "O": "abcdef", "P": "abefgh", "Q": "abcdefn", "R": "abefghn",
         "S": "acdfgh", "T": "ajm", "U": "bcdef", "V": "efkl", "W": "bcefln", "X": "ikln",
-        "Y": "ikm", "Z": "adkl", "-": "gh", "/": "kl", ".": "", ",": "",
+        "Y": "ikm", "Z": "adkl", "-": "gh", "/": "kl", ".": "", ",": "", ":": "",
     ]
     static let all = Array("abcdefghijklmn")
 
@@ -82,6 +82,7 @@ enum Seg14 {
             switch r {
             case .seg(let c):
                 if c == "." || c == "," { x += h * 0.16; last = h * 0.04 }
+                else if c == ":" { x += h * 0.24; last = h * 0.04 }
                 else { x += h * (w + sp); last = h * sp }
             case .space: x += h * space; last = 0
             case .text(let s):
@@ -129,6 +130,15 @@ enum Seg14 {
         for r in runs(s) {
             switch r {
             case .seg(let c):
+                if c == ":" {
+                    let d = tt * 1.1
+                    for fy in [0.3, 0.75] as [CGFloat] {
+                        let p = P(CGPoint(x: h * 0.04, y: h * fy))
+                        litL.addPath(Path(CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)))
+                    }
+                    cx += h * 0.24
+                    continue
+                }
                 if c == "." || c == "," {
                     let d = tt * 1.1
                     let p = P(CGPoint(x: h * 0.02, y: h - d / 2))

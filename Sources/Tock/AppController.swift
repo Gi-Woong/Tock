@@ -59,6 +59,10 @@ final class AppController: NSObject, NSMenuDelegate {
         HotKeys.register(id: 3, keyCode: kVK_ANSI_L) { [weak self] in self?.prefs.locked.toggle() }
         HotKeys.register(id: 4, keyCode: kVK_ANSI_P) { [weak self] in self?.prefs.progress.toggle() }
         HotKeys.register(id: 5, keyCode: kVK_ANSI_F) { [weak self] in self?.toggleZoom() }
+        HotKeys.register(id: 6, keyCode: kVK_ANSI_M) { [weak self] in self?.cycleMode() }
+        HotKeys.register(id: 7, keyCode: kVK_ANSI_G) { [weak self] in self?.startPause() }
+        HotKeys.register(id: 8, keyCode: kVK_ANSI_E) { [weak self] in self?.lapResetDismiss() }
+        setupTimerAlerts()
 
         if !prefs.onboarded { showOnboarding() }
         // `open Tock.app --args --fullscreen` 로 전체화면 시계로 바로 시작
@@ -89,9 +93,11 @@ final class AppController: NSObject, NSMenuDelegate {
             statusItem = nil
         }
         // 최소화(노랑) 상태: 메뉴 막대에 시각 표시
-        if minimized {
+        let eng = TimerEngine.shared
+        let showRemaining = prefs.menuBarRemaining && (eng.timerActive || eng.swRunning)
+        if minimized || showRemaining {
             if statusTimer == nil {
-                statusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refreshStatusTitle() }
+                statusTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.refreshStatusTitle() }
                 RunLoop.main.add(statusTimer!, forMode: .common)
             }
             refreshStatusTitle()
@@ -103,10 +109,26 @@ final class AppController: NSObject, NSMenuDelegate {
     }
 
     private func refreshStatusTitle() {
-        let t = ClockTime(date: Date(), prefs: prefs, reduceMotion: true)
-        var s = t.hourText.trimmingCharacters(in: .whitespaces) + ":" + t.minuteText
-        if prefs.seconds { s += ":" + t.secondText }
-        if let a = t.ampm { s = a + " " + s }
+        let eng = TimerEngine.shared
+        var s: String
+        if prefs.menuBarRemaining && eng.timerActive {
+            let left = eng.remaining()
+            s = (left < 0 ? "-" : "") + TimeFormat.text(abs(left), up: left >= 0)
+            statusItem?.button?.image = F7.image(eng.phase == .finished ? "bell_fill" : "timer", size: 16)
+        } else if prefs.menuBarRemaining && eng.swRunning {
+            s = TimeFormat.text(eng.elapsed())
+            statusItem?.button?.image = F7.image("stopwatch", size: 16)
+        } else if minimized {
+            let t = ClockTime(date: Date(), prefs: prefs, reduceMotion: true)
+            s = t.hourText.trimmingCharacters(in: .whitespaces) + ":" + t.minuteText
+            if prefs.seconds { s += ":" + t.secondText }
+            if let a = t.ampm { s = a + " " + s }
+        } else {
+            statusTimer?.invalidate(); statusTimer = nil
+            statusItem?.button?.title = ""
+            statusItem?.button?.image = F7.image(prefs.clockVisible ? "clock" : "eye_slash", size: 16)
+            return
+        }
         statusItem?.button?.attributedTitle = NSAttributedString(string: " " + s, attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium),
         ])
@@ -135,6 +157,14 @@ final class AppController: NSObject, NSMenuDelegate {
             m.addItem(.separator())
             m.addItem(toggle(L("시계 표시"), prefs.clockVisible && !minimized, "t", #selector(toggleClockVisible)))
         }
+        for md in Mode.allCases {
+            let i = toggle(md.label, prefs.mode == md, nil, #selector(setMode(_:)))
+            i.representedObject = md.rawValue
+            i.image = F7.image(md.icon, size: 15)
+            m.addItem(i)
+        }
+        m.addItem(.separator())
+        addModeControls(m)
         m.addItem(toggle(L("초 표시"), prefs.seconds, "s", #selector(tSeconds)))
         m.addItem(toggle(L("밀리초 표시"), prefs.millis, nil, #selector(tMillis)))
         m.addItem(toggle(L("날짜 표시"), prefs.showDate, nil, #selector(tDate)))
@@ -152,8 +182,8 @@ final class AppController: NSObject, NSMenuDelegate {
         m.addItem(item(isFullscreen ? L("전체화면 끝내기") : L("전체화면 시계"), "f", #selector(toggleZoomMenu)))
         m.addItem(submenu(L("테마"), ThemeID.allCases.map { ($0.rawValue, $0.rawValue, prefs.theme == $0) }, #selector(setTheme(_:))))
         m.addItem(submenu(L("네온"), [(L("끔"), "0.0"), (L("약하게"), "0.5"), (L("기본"), "1.0"), (L("강하게"), "1.5"), (L("최대"), "2.0")].map { ($0.0, $0.1, abs(prefs.glowStrength - Double($0.1)!) < 0.05) }, #selector(setNeon(_:))))
-        m.addItem(submenu(L("꺼진 세그먼트"), [(L("숨김"), "0.0"), (L("약하게"), "0.5"), (L("기본"), "1.0"), (L("진하게"), "2.0"), (L("아주 진하게"), "3.0")].map { ($0.0, $0.1, abs(prefs.ghostScale - Double($0.1)!) < 0.05) }, #selector(setGhost(_:))))
-        m.addItem(submenu(L("자간"), [(L("좁게"), "-0.12", false), (L("조금 좁게"), "-0.06", false), (L("기본"), "0.0", false), (L("조금 넓게"), "0.1", false), (L("넓게"), "0.24", false)].map { ($0.0, $0.1, abs(prefs.letterSpacing - Double($0.1)!) < 0.005) }, #selector(setSpacing(_:))))
+        m.addItem(submenu(L("꺼진 세그먼트"), [(L("숨김"), "0.0"), (L("약하게"), "0.25"), (L("기본"), "0.5"), (L("진하게"), "1.0"), (L("아주 진하게"), "2.0")].map { ($0.0, $0.1, abs(prefs.ghostScale - Double($0.1)!) < 0.05) }, #selector(setGhost(_:))))
+        m.addItem(submenu(L("자간"), [(L("좁게"), "-0.2", false), (L("조금 좁게"), "-0.15", false), (L("기본"), "-0.1", false), (L("조금 넓게"), "0.0", false), (L("넓게"), "0.14", false)].map { ($0.0, $0.1, abs(prefs.letterSpacing - Double($0.1)!) < 0.005) }, #selector(setSpacing(_:))))
         m.addItem(submenu(L("숫자 스타일"), Face.allCases.map { ($0.label, $0.rawValue, prefs.face == $0) }, #selector(setFace(_:))))
         m.addItem(submenu(L("불투명도"), [0.2, 0.4, 0.6, 0.84, 0.94, 1.0].map { ("\(Int($0 * 100))%", String($0), abs(prefs.opacity - $0) < 0.02) }, #selector(setOpacity(_:))))
         m.addItem(.separator())
@@ -255,12 +285,161 @@ final class AppController: NSObject, NSMenuDelegate {
     @objc func resetPosition() { clock.resetPosition() }
 
     @objc func openSettingsMenu() { openSettings(tab: 0) }
-    @objc func openAbout() { openSettings(tab: 4) }
+    @objc func openAbout() { openSettings(tab: 5) }
     func openSettings(tab: Int) {
         if settings == nil { settings = SettingsWindowController(prefs: prefs, app: self) }
         settings?.show(tab: tab)
     }
     @objc func quit() { NSApp.terminate(nil) }
+
+    // MARK: 타이머 · 스톱워치
+
+    /// 모드 메뉴 (툴바의 모드 버튼)
+    func modeMenu() -> NSMenu {
+        let m = NSMenu()
+        m.autoenablesItems = false
+        for (n, md) in Mode.allCases.enumerated() {
+            let i = toggle(md.label, prefs.mode == md, n == 0 ? "m" : nil, #selector(setMode(_:)))
+            i.representedObject = md.rawValue
+            i.image = F7.image(md.icon, size: 15)
+            m.addItem(i)
+        }
+        if prefs.mode == .timer {
+            m.addItem(.separator())
+            m.addItem(item(L("타이머 설정…"), nil, #selector(timerSetup)))
+        }
+        return m
+    }
+
+    /// 지금 모드의 조작 (메뉴 막대 · 우클릭)
+    private func addModeControls(_ m: NSMenu) {
+        let eng = TimerEngine.shared
+        switch prefs.mode {
+        case .clock:
+            break
+        case .timer:
+            if eng.phase == .finished {
+                m.addItem(item(L("알림 끄기"), "e", #selector(lapResetDismiss)))
+                m.addItem(item(L("1분 더"), nil, #selector(addMinute)))
+            } else {
+                m.addItem(item(eng.phase == .running ? L("일시정지") : (eng.phase == .paused ? L("계속") : L("시작")), "g", #selector(startPause)))
+                let reset = item(L("초기화"), "e", #selector(lapResetDismiss))
+                reset.isEnabled = eng.phase != .idle
+                m.addItem(reset)
+                if eng.phase != .idle { m.addItem(item(L("1분 더"), nil, #selector(addMinute))) }
+            }
+            m.addItem(item(L("타이머 설정…"), nil, #selector(timerSetup)))
+            m.addItem(submenu(L("프리셋"), prefs.presets.map { (TimeFormat.spoken($0), String($0), false) }, #selector(startPreset(_:))))
+            m.addItem(.separator())
+        case .stopwatch:
+            m.addItem(item(eng.swRunning ? L("일시정지") : (eng.stopwatchActive ? L("계속") : L("시작")), "g", #selector(startPause)))
+            let lr = item(eng.swRunning ? "LAP" : L("초기화"), "e", #selector(lapResetDismiss))
+            lr.isEnabled = eng.stopwatchActive
+            m.addItem(lr)
+            let copy = item(L("모든 LAP 복사"), nil, #selector(copyLaps))
+            copy.isEnabled = !eng.laps.isEmpty
+            m.addItem(copy)
+            m.addItem(toggle(L("LAP 목록 표시"), prefs.lapsVisible, nil, #selector(tLaps)))
+            m.addItem(.separator())
+        }
+        if prefs.mode != .clock { return }
+        // 시계 모드에서도 돌아가는 타이머는 바로 멈추거나 끌 수 있게
+        if eng.timerActive {
+            m.addItem(item(L("타이머") + " — " + (eng.phase == .finished ? L("알림 끄기") : L("초기화")), nil, #selector(resetTimer)))
+            m.addItem(.separator())
+        }
+    }
+
+    @objc func setMode(_ s: NSMenuItem) { if let v = s.representedObject as? String, let x = Mode(rawValue: v) { prefs.mode = x } }
+    @objc func cycleMode() { prefs.mode = prefs.mode.next; showClockIfHidden() }
+    @objc func startPause() {
+        let eng = TimerEngine.shared
+        switch prefs.mode {
+        case .clock:
+            if eng.timerActive { eng.startPause() } else if eng.stopwatchActive { eng.swStartPause() }
+        case .timer: eng.startPause()
+        case .stopwatch: eng.swStartPause()
+        }
+    }
+    @objc func lapResetDismiss() {
+        let eng = TimerEngine.shared
+        if eng.phase == .finished { eng.dismiss(); return }   // 끝난 알림은 어느 모드에서든 먼저 끔
+        switch prefs.mode {
+        case .clock: break
+        case .timer: eng.reset()
+        case .stopwatch: eng.swLapReset()
+        }
+    }
+    @objc func resetTimer() { TimerEngine.shared.reset() }
+    @objc func addMinute() { TimerEngine.shared.addMinute() }
+    @objc func timerSetup() { clock.showTimerSetup() }
+    @objc func startPreset(_ s: NSMenuItem) {
+        if let v = s.representedObject as? String, let x = Double(v) { prefs.mode = .timer; TimerEngine.shared.setDuration(x, start: true) }
+    }
+    @objc func copyLaps() {
+        let frac = prefs.stopwatchCentis ? 2 : 0
+        let lines = TimerEngine.shared.lapSplits.reversed().map { "LAP \($0.n)\t\(TimeFormat.text($0.split, frac: frac))\t\(TimeFormat.text($0.total, frac: frac))" }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+    }
+    @objc func tLaps() { prefs.lapsVisible.toggle() }
+
+    func showClock() {
+        minimized = false
+        prefs.clockVisible = true
+        clock.apply(); updateStatusItem()
+    }
+    private func showClockIfHidden() {
+        if !prefs.clockVisible || minimized { showClock() }
+    }
+
+    private var soundTimer: Timer?
+
+    private func setupTimerAlerts() {
+        let eng = TimerEngine.shared
+        Notifier.shared.onAction = { [weak self] id in
+            switch id {
+            case "more": TimerEngine.shared.addMinute()
+            case "stop": TimerEngine.shared.dismiss()
+            default: self?.showClockIfHidden()
+            }
+        }
+        eng.finished.sink { [weak self] in self?.timerFinished() }.store(in: &bag)
+        eng.preAlerted.sink { [weak self] s in self?.preAlert(s) }.store(in: &bag)
+        eng.dismissed.sink { [weak self] in self?.stopAlarm() }.store(in: &bag)
+        eng.objectWillChange.sink { [weak self] in DispatchQueue.main.async { self?.updateStatusItem() } }.store(in: &bag)
+        if eng.timerActive || eng.swRunning { updateStatusItem() }
+    }
+
+    private func timerFinished() {
+        let sound = prefs.timerSound
+        sound.play()
+        soundTimer?.invalidate()
+        if prefs.soundRepeat && sound != .none {
+            let start = Date()
+            soundTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
+                if Date().timeIntervalSince(start) > 60 || TimerEngine.shared.phase != .finished { t.invalidate(); self?.soundTimer = nil; return }
+                sound.play()
+            }
+        }
+        Notifier.shared.post(id: "done", title: L("타이머 끝"),
+                             body: TimeFormat.spoken(Int(TimerEngine.shared.duration.rounded())) + " " + L("타이머가 끝났습니다."),
+                             category: "done")
+        // 끝났다는 걸 볼 수 있게, 시계를 숨겨 두었으면 보이고 타이머 모드로
+        if prefs.mode == .stopwatch { } else { prefs.mode = .timer }
+        if !isFullscreen { showClockIfHidden() }
+    }
+
+    private func preAlert(_ seconds: Int) {
+        if prefs.timerSound != .none { NSSound(named: NSSound.Name("Tink"))?.play() }
+        let text = seconds % 60 == 0 ? String(format: L("%d분 남았습니다."), seconds / 60) : String(format: L("%d초 남았습니다."), seconds)
+        Notifier.shared.post(id: "pre", title: L("타이머"), body: text, category: "pre")
+    }
+
+    private func stopAlarm() {
+        soundTimer?.invalidate(); soundTimer = nil
+        Notifier.shared.clear()
+    }
 
     // MARK: 온보딩
 

@@ -18,9 +18,11 @@ enum TimeSource {
 struct ClockRootView: View {
     @ObservedObject var prefs: Prefs
     @ObservedObject var state: PanelState
+    @ObservedObject var engine = TimerEngine.shared
     var onRed: () -> Void
     var onYellow: () -> Void
     var onGreen: () -> Void
+    var onSize: () -> Void = {}
 
     var body: some View {
         TimelineView(schedule) { tl in
@@ -31,6 +33,8 @@ struct ClockRootView: View {
                         backgroundOpacity: state.hovering || state.active ? 1 : prefs.opacity,
                         active: state.active)
                 .frame(width: layout.width, height: layout.height, alignment: .topLeading)
+                // 59:59 → 1:00:00 처럼 자릿수가 바뀌는 순간 창도 바로 맞춤
+                .onChange(of: CGSize(width: layout.width, height: layout.height)) { onSize() }
         }
     }
 
@@ -39,6 +43,14 @@ struct ClockRootView: View {
 
 /// 밀리초면 1/30초, 초·콜론·진행률이 필요하면 0.5초(초 경계에 맞춤), 아니면 1분마다
 func clockSchedule(_ prefs: Prefs) -> AnyTimelineSchedule {
+    // 타이머 · 스톱워치: 끝나는 시각이 초 경계와 어긋나므로 촘촘히
+    switch prefs.mode {
+    case .timer: return AnyTimelineSchedule(.periodic(from: .now, by: prefs.timerMillis ? 1.0 / 30 : 0.1))
+    case .stopwatch: return AnyTimelineSchedule(.periodic(from: .now, by: prefs.stopwatchCentis ? 1.0 / 30 : 0.1))
+    case .clock:
+        let eng = TimerEngine.shared
+        if eng.timerActive || eng.stopwatchActive { return AnyTimelineSchedule(.periodic(from: .now, by: prefs.seconds && prefs.millis ? 1.0 / 30 : 0.25)) }
+    }
     if prefs.seconds && prefs.millis {
         return AnyTimelineSchedule(.periodic(from: .now, by: 1.0 / 30))
     }
@@ -95,13 +107,43 @@ struct TrafficLights: View {
 
 struct HoverToolbar: View {
     @ObservedObject var prefs: Prefs
+    @ObservedObject var engine = TimerEngine.shared
     var openSettings: () -> Void
     var hide: () -> Void
+    var modeMenu: () -> Void = {}
+    var setupTimer: () -> Void = {}
 
     var body: some View {
         let th = prefs.theme.theme
         HStack(spacing: 4) {
-            btn(prefs.seconds ? "stopwatch_fill" : "stopwatch", on: prefs.seconds, help: L("초 표시") + " (⌥⌘S)") { prefs.seconds.toggle() }
+            // 모드: 아이콘 + 펼침 표시 → 모드 메뉴
+            Button(action: modeMenu) {
+                HStack(spacing: 2) {
+                    F7Icon(name: prefs.mode.icon, size: 15)
+                    F7Icon(name: "chevron_down", size: 7).opacity(0.6)
+                }
+                .frame(width: 34, height: 24)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L("모드") + " (⌥⌘M)")
+            Rectangle().fill(Color.primary.opacity(0.18)).frame(width: 1, height: 16).padding(.horizontal, 1)
+            switch prefs.mode {
+            case .clock:
+                btn(prefs.seconds ? "stopwatch_fill" : "stopwatch", on: prefs.seconds, help: L("초 표시") + " (⌥⌘S)") { prefs.seconds.toggle() }
+            case .timer:
+                if engine.phase == .idle {
+                    btn("slider_horizontal_3", on: false, help: L("타이머 설정…")) { setupTimer() }
+                }
+                btn(engine.phase == .running ? "pause_fill" : "play_fill", on: false,
+                    help: (engine.phase == .running ? L("일시정지") : L("시작")) + " (⌥⌘G)", size: 14) { engine.startPause() }
+                btn("arrow_counterclockwise", on: false, help: L("초기화") + " (⌥⌘E)", size: 14) { engine.reset() }
+            case .stopwatch:
+                btn(engine.swRunning ? "pause_fill" : "play_fill", on: false,
+                    help: (engine.swRunning ? L("일시정지") : L("시작")) + " (⌥⌘G)", size: 14) { engine.swStartPause() }
+                btn(engine.swRunning ? "flag_fill" : "arrow_counterclockwise", on: false,
+                    help: (engine.swRunning ? "LAP" : L("초기화")) + " (⌥⌘E)", size: 14) { engine.swLapReset() }
+            }
             btn(prefs.locked ? "pin_fill" : "pin", on: prefs.locked, help: L("위치 고정 (클릭 통과)") + " (⌥⌘L)") { prefs.locked.toggle() }
             btn("gear_alt", on: false, help: L("설정")) { openSettings() }
             btn("xmark", on: false, help: L("시계 숨기기") + " (⌥⌘T)", size: 13) { hide() }
@@ -221,11 +263,14 @@ final class ClockHostingView: NSHostingView<ClockRootView> {
 
     override func mouseDown(with event: NSEvent) {
         if inTrafficLights(event) { super.mouseDown(with: event); return }
-        if event.clickCount == 2 { controller?.prefs.seconds.toggle(); return }
+        if event.clickCount == 2 { controller?.doubleClick(); return }
+        if TimerEngine.shared.phase == .finished, controller?.prefs.mode != .stopwatch {
+            TimerEngine.shared.dismiss(); return   // 끝난 타이머: 클릭으로 끄기
+        }
         if let e = edge(at: event), let c = controller, let w = window {
             resizeEdge = e
             resizeStartFrame = w.frame
-            resizeStartFont = c.prefs.fontSize
+            resizeStartFont = Double(ClockConfig.fittedFontSize(c.prefs))
             dragStartMouse = NSEvent.mouseLocation
             c.beginResize(anchorRight: e.l, anchorTop: !e.t)
             return
@@ -288,10 +333,18 @@ final class ClockHostingView: NSHostingView<ClockRootView> {
         guard abs(scrollAccum) > 24, let c = controller else { return }
         let up = scrollAccum > 0
         scrollAccum = 0
+        let eng = TimerEngine.shared
+        if c.prefs.mode == .timer && eng.phase == .idle && !event.modifierFlags.contains(.option) {
+            // 대기 중인 타이머: 스크롤로 1분(⇧ 10초)씩
+            let step: Double = event.modifierFlags.contains(.shift) ? 10 : 60
+            let v = eng.duration + (up ? step : -step)
+            eng.setDuration(max(step == 60 ? 60 : 10, (v / step).rounded() * step))
+            return
+        }
         if event.modifierFlags.contains(.option) {
             c.prefs.opacity = min(1, max(0.2, c.prefs.opacity + (up ? 0.1 : -0.1)))
         } else {
-            let fs = c.prefs.fontSize * (up ? 1.1 : 1 / 1.1)
+            let fs = Double(ClockConfig.fittedFontSize(c.prefs)) * (up ? 1.1 : 1 / 1.1)
             c.prefs.fontSize = min(c.maxFontSize(), max(Prefs.fontSizeRange.lowerBound, fs.rounded()))
         }
     }
@@ -309,12 +362,15 @@ enum AccessoryRow {
     static let gap: CGFloat = 4       // 시계와의 간격
     static let spacing: CGFloat = 6   // 시계가 좁을 때 캡슐과 툴바 사이 최소 간격
 
-    static func frames(clock f: NSRect, screen vf: NSRect?, island: NSSize, toolbar: NSSize) -> (island: NSRect, toolbar: NSRect) {
+    static func fitsAbove(_ f: NSRect, _ vf: NSRect) -> Bool { f.maxY + gap + height <= vf.maxY }
+
+    /// bottom: 시계 아래에 랩 목록이 붙어 있으면 그 아랫변 (줄이 아래로 갈 때 목록을 덮지 않게)
+    static func frames(clock f: NSRect, bottom: CGFloat? = nil, screen vf: NSRect?, island: NSSize, toolbar: NSSize) -> (island: NSRect, toolbar: NSRect) {
         var y = f.maxY + gap
         var ix = f.minX
         var tx = max(f.maxX - toolbar.width, ix + island.width + spacing)
         if let vf {
-            if y + height > vf.maxY { y = max(f.minY - gap - height, vf.minY + gap) }
+            if !fitsAbove(f, vf) { y = max((bottom ?? f.minY) - gap - height, vf.minY + gap) }
             let total = island.width + spacing + toolbar.width
             ix = max(min(ix, vf.maxX - gap - total), vf.minX + gap)
             tx = max(min(f.maxX, vf.maxX - gap) - toolbar.width, ix + island.width + spacing)
@@ -381,6 +437,11 @@ final class ClockWindowController {
     let panel = ClockPanel()
     let toolbarPanel = ClockPanel()
     let islandPanel = ClockPanel()
+    let lapsPanel = ClockPanel()
+    private var lapsView: LapsHostingView!
+    private let lapsScroll = LapsScroll()
+    private var overLaps = false
+    private var popover: NSPopover?
     private let islandState = IslandState()
     private var islandView: IslandHostingView!
     private var hostingView: ClockHostingView!
@@ -399,15 +460,18 @@ final class ClockWindowController {
     init(prefs: Prefs, app: AppController) {
         self.prefs = prefs
         self.app = app
-        let root = ClockRootView(prefs: prefs, state: state,
+        var root = ClockRootView(prefs: prefs, state: state,
                                  onRed: { [weak app] in app?.hideClock() },
                                  onYellow: { [weak app] in app?.minimizeToMenuBar() },
                                  onGreen: { [weak app] in app?.toggleZoom() })
+        root.onSize = { [weak self] in DispatchQueue.main.async { self?.resize() } }
         hostingView = ClockHostingView(rootView: root)
         hostingView.controller = self
         panel.contentView = hostingView
 
-        let tb = HoverToolbar(prefs: prefs, openSettings: { [weak app] in app?.openSettings(tab: 0) }, hide: { [weak app] in app?.hideClock() })
+        var tb = HoverToolbar(prefs: prefs, openSettings: { [weak app] in app?.openSettings(tab: 0) }, hide: { [weak app] in app?.hideClock() })
+        tb.modeMenu = { [weak self] in self?.showModeMenu() }
+        tb.setupTimer = { [weak self] in self?.showTimerSetup() }
         toolbarView = ToolbarHostingView(rootView: tb)
         toolbarView.controller = self
         toolbarPanel.contentView = toolbarView
@@ -421,7 +485,15 @@ final class ClockWindowController {
         islandView.controller = self
         islandPanel.contentView = islandView
 
+        lapsView = LapsHostingView(rootView: LapsView(prefs: prefs, clockWidth: 200, scroll: lapsScroll))
+        lapsView.controller = self
+        lapsPanel.contentView = lapsView
+        lapsPanel.hasShadow = true
+
         prefs.objectWillChange.sink { [weak self] in DispatchQueue.main.async { self?.apply() } }.store(in: &bag)
+        TimerEngine.shared.objectWillChange.sink { [weak self] in
+            DispatchQueue.main.async { self?.resize(); self?.positionToolbar() }
+        }.store(in: &bag)
         state.objectWillChange.sink { [weak self] in DispatchQueue.main.async { self?.resize(); self?.updateIsland() } }.store(in: &bag)
 
         // 날짜가 바뀌면 글자 길이도 달라지므로 창 크기를 맞춤 (크기가 같으면 아무 일도 하지 않음)
@@ -438,7 +510,14 @@ final class ClockWindowController {
         }) { monitors.append(m) }
 
         // 12시간제 Pretendard 는 시각에 따라 폭이 변하므로 1분마다 크기 확인
-        minuteTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.resize() }
+        // 타이머 · 스톱워치는 자릿수(1:00:00 → 59:59)나 문구가 바뀌므로 1초마다
+        minuteTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let eng = TimerEngine.shared
+            if self.prefs.mode != .clock || eng.timerActive || eng.stopwatchActive || Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 15) < 1 {
+                self.resize()
+            }
+        }
 
         apply()
         restorePosition()
@@ -450,7 +529,7 @@ final class ClockWindowController {
         var behavior: NSWindow.CollectionBehavior = [.fullScreenAuxiliary, .ignoresCycle]
         behavior.insert(prefs.allSpaces ? .canJoinAllSpaces : .moveToActiveSpace)
         if prefs.allSpaces { behavior.insert(.stationary) }
-        for p in [panel, toolbarPanel, islandPanel] {
+        for p in [panel, toolbarPanel, islandPanel, lapsPanel] {
             p.collectionBehavior = behavior
             p.sharingType = prefs.hideInScreenShare ? .none : .readOnly
         }
@@ -464,6 +543,75 @@ final class ClockWindowController {
             setToolbarVisible(false)
         }
         updateIsland()
+        updateLaps()
+    }
+
+    // MARK: 모드 · 타이머
+
+    func doubleClick() {
+        switch prefs.mode {
+        case .clock: prefs.seconds.toggle()
+        case .timer: TimerEngine.shared.startPause()
+        case .stopwatch: TimerEngine.shared.swStartPause()
+        }
+    }
+
+    func showModeMenu() {
+        guard let menu = app?.modeMenu() else { return }
+        let p = NSPoint(x: 4, y: toolbarView.bounds.height + 2)
+        menu.popUp(positioning: nil, at: p, in: toolbarView)
+    }
+
+    func showTimerSetup() {
+        popover?.close()
+        if prefs.mode != .timer { prefs.mode = .timer }
+        let pop = NSPopover()
+        pop.behavior = .transient
+        pop.contentViewController = NSHostingController(rootView: TimerSetupView(prefs: prefs, close: { [weak self] in self?.popover?.close() }))
+        popover = pop
+        NSApp.activate(ignoringOtherApps: true)
+        if !panel.isVisible { app?.showClock() }
+        pop.show(relativeTo: hostingView.bounds, of: hostingView, preferredEdge: .minY)
+        pop.contentViewController?.view.window?.makeKey()
+    }
+
+    /// 스톱워치 랩 목록: 시계 바로 아래(공간이 없으면 위)
+    func updateLaps() {
+        let eng = TimerEngine.shared
+        let show = prefs.mode == .stopwatch && prefs.lapsVisible && !eng.laps.isEmpty && panel.isVisible
+        func hide() {
+            if lapsPanel.isVisible { lapsPanel.orderOut(nil) }
+            overLaps = false
+        }
+        guard show else { hide(); return }
+        // 시계 바로 아래, 자리가 없으면 위(툴바 위). 둘 다 모자라면 넓은 쪽에 들어가는 줄만 보이고 나머지는 스크롤
+        let f = panel.frame
+        let laps = eng.lapSplits
+        let gap = AccessoryRow.gap
+        let aboveY = f.maxY + gap * 2 + AccessoryRow.height
+        var m = LapsMetrics(prefs: prefs, laps: laps, clockWidth: f.width)
+        var below = true, limit = CGFloat.infinity
+        if let vf = panel.screen?.visibleFrame {
+            var roomBelow = f.minY - gap - vf.minY
+            var roomAbove = vf.maxY - aboveY
+            if !AccessoryRow.fitsAbove(f, vf) {   // 툴바도 아래에 놓이므로 그 자리를 남김
+                roomBelow -= AccessoryRow.height + gap * 2
+                roomAbove = 0
+            }
+            below = m.height <= roomBelow || (m.height > roomAbove && roomBelow >= roomAbove)
+            let room = below ? roomBelow : roomAbove
+            if m.height > room {
+                limit = max(room, 0)
+                m = LapsMetrics(prefs: prefs, laps: laps, clockWidth: f.width, maxHeight: limit)
+                if m.height > room { hide(); return }   // 한 줄도 안 들어가면 숨김
+            }
+        }
+        lapsScroll.update(m)
+        if lapsView.rootView.clockWidth != f.width || lapsView.rootView.maxHeight != limit {
+            lapsView.rootView = LapsView(prefs: prefs, clockWidth: f.width, maxHeight: limit, scroll: lapsScroll)
+        }
+        lapsPanel.setFrame(NSRect(x: f.minX, y: below ? f.minY - gap - m.height : aboveY, width: m.width, height: m.height), display: true)
+        if !lapsPanel.isVisible { lapsPanel.orderFrontRegardless() }
     }
 
     /// 드래그로 키울 수 있는 최대 글자 크기: 시계가 화면(작업 영역)을 꽉 채울 때까지
@@ -495,6 +643,7 @@ final class ClockWindowController {
     }
 
     func resize() {
+        ClockConfig.screenLimit = maxFontSize()
         let time = ClockTime(date: Date(), prefs: prefs, reduceMotion: TimeSource.reduceMotion)
         let L = ClockLayout(ClockConfig(prefs), time: time, active: state.active)
         let size = CGSize(width: L.width, height: L.height)
@@ -537,6 +686,7 @@ final class ClockWindowController {
         } else {
             resetPosition()
         }
+        positionToolbar()
     }
 
     /// 화면 밖으로 나가지 않게 (화면보다 크면 왼쪽·위 기준)
@@ -554,7 +704,7 @@ final class ClockWindowController {
     func resetPosition() {
         guard let vf = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
         let size = panel.frame.size
-        panel.setFrameOrigin(NSPoint(x: vf.maxX - 16 - size.width, y: vf.maxY - 16 - size.height))
+        panel.setFrameOrigin(NSPoint(x: max(vf.minX, vf.maxX - 16 - size.width), y: max(vf.minY, vf.maxY - 16 - size.height)))
         savePosition()
         positionToolbar()
     }
@@ -584,10 +734,11 @@ final class ClockWindowController {
 
     // MARK: 호버 툴바
 
-    func setHover(clock: Bool? = nil, toolbar: Bool? = nil) {
+    func setHover(clock: Bool? = nil, toolbar: Bool? = nil, laps: Bool? = nil) {
         if let c = clock { overClock = c }
         if let t = toolbar { overToolbar = t }
-        let on = overClock || overToolbar
+        if let l = laps { overLaps = l }
+        let on = overClock || overToolbar || overLaps
         hideWork?.cancel()
         if on {
             state.hovering = true
@@ -613,7 +764,9 @@ final class ClockWindowController {
 
     /// 캡슐과 툴바를 같은 줄에 놓음. 한쪽만 보일 때도 자리가 바뀌지 않도록 항상 함께 계산한다.
     func positionToolbar() {
-        let r = AccessoryRow.frames(clock: panel.frame, screen: panel.screen?.visibleFrame,
+        updateLaps()
+        let bottom = lapsPanel.isVisible && lapsPanel.frame.maxY <= panel.frame.minY ? lapsPanel.frame.minY : nil
+        let r = AccessoryRow.frames(clock: panel.frame, bottom: bottom, screen: panel.screen?.visibleFrame,
                                     island: islandView.fittingSize, toolbar: toolbarView.fittingSize)
         islandPanel.setFrame(r.island, display: true)
         toolbarPanel.setFrame(r.toolbar, display: true)
