@@ -11,6 +11,11 @@ struct AgendaParser {
     let guessPM: Bool
 
     private var s = ""
+    /// parse 뒤에 읽음: 끝나는 시각을 적었으면 ("3시부터 5시까지", "3~5시", "1시간 동안")
+    private(set) var end: Date?
+    private var endHour: (h: Int, m: Int, exact: Bool)?   // exact: 24시간제나 오전/오후로 적음
+    private var length: Int?   // 분
+
 
     init(now: Date, timeZone: TimeZone, monthFirst: Bool, guessPM: Bool) {
         self.now = now
@@ -102,7 +107,8 @@ struct AgendaParser {
     mutating func parse(_ raw: String) -> (title: String, start: Date)? {
         guard !Self.repeats(raw) else { return nil }
         s = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: Self.mark, with: "")
-        if let t = takeOffset() { return finish(t) }
+        takeLength()
+        if let t = takeOffset() { setEnd(t); return finish(t) }
 
         let today = cal.startOfDay(for: now)
         var day: Date?, dayWord = "", fixed = false   // fixed: 지났어도 다음 주로 미루지 않음
@@ -129,10 +135,11 @@ struct AgendaParser {
             hours = clock.hour <= 6 ? [clock.hour + 12] : clock.canFlip ? [clock.hour, clock.hour + 12] : [clock.hour]
         }
         let base = day ?? today
-        if let t = hours.compactMap({ make(base, $0) }).first(where: { $0 > now }) { return finish(t, fallback: clock.word) }
+        if let t = hours.compactMap({ make(base, $0) }).first(where: { $0 > now }) { setEnd(t); return finish(t, fallback: clock.word) }
         if fixed { return nil }
         // 날짜가 없으면 내일, 요일만 적었으면 다음 주
         guard let d = cal.date(byAdding: .day, value: day == nil ? 1 : 7, to: base), let t = make(d, hours[0]), t > now else { return nil }
+        setEnd(t)
         return finish(t, fallback: clock.word)
     }
 
@@ -372,12 +379,13 @@ struct AgendaParser {
         let l = #"(?<![\d:.])"#, P = Self.koPart, M = Self.mark
 
         // 3-5pm, from 3 to 5, 오후 3~5시: 시작만 씀
-        if let g = take(Self.at + l + #"(\d{1,2})(?::(\d{2}))?\s*(?:-|–|~|to|until)\s*(\d{1,2})(?::\d{2})?"# + Self.ampm, leaving: M) {
+        if let g = take(Self.at + l + #"(\d{1,2})(?::(\d{2}))?\s*(?:-|–|~|to|until)\s*(\d{1,2})(?::(\d{2}))?"# + Self.ampm, leaving: M) {
             guard let h = Int(g[1]), let e = Int(g[3]), (1...12).contains(h), (1...12).contains(e) else { return nil }
-            let pm = g[4].lowercased().hasPrefix("p")
+            endHour = (e, Int(g[4]) ?? 0, false)
+            let pm = g[5].lowercased().hasPrefix("p")
             return clock(h, Int(g[2]) ?? 0, h % 12 <= e % 12 ? (pm ? .pm : .am) : (pm ? .am : .pm), "")
         }
-        if let g = take(P + l + #"(\d{1,2})\s*[~–-]\s*\d{1,2}\s*시(?!간|즌|리즈)"# + Self.koParticle, leaving: M) { return clock(Int(g[2])!, 0, Self.half(g[1]), g[1], hint) }
+        if let g = take(P + l + #"(\d{1,2})\s*[~–-]\s*(\d{1,2})\s*시(?!간|즌|리즈)"# + Self.koParticle, leaving: M) { endHour = (Int(g[3])!, 0, false); return clock(Int(g[2])!, 0, Self.half(g[1]), g[1], hint) }
         if let g = take(#"(?<!\p{L})from\s+(\d{1,2})(?::(\d{2}))?\s+(?:to|until)\s+\d{1,2}(?::\d{2})?(?!\d|\s*[ap]\.?m)"#, leaving: M) { return clock(Int(g[1])!, Int(g[2]) ?? 0, nil, "", hint) }
 
         // 16:00, 오후 4:30, 4:30 pm
@@ -452,7 +460,29 @@ struct AgendaParser {
     private mutating func takeEnd() {
         let K = Self.koPart + #"(?:\d{1,2}|"# + Self.koH + #")\s*"# + Self.koClock
         let T = Self.koPart + #"\d{1,2}:\d{2}(?!\d)"# + Self.ampm + "?"
-        _ = take(Self.mark + #"\s*(?:(?:[~–-]|to|until|till)\s*(?:"# + K + "|" + T + #"|\d{1,2}"# + Self.ampm + ")(?:까지)?|(?:" + K + "|" + T + ")까지)")
+        let g = take(Self.mark + #"\s*(?:(?:[~–-]|to|until|till)\s*(?:"# + K + "|" + T + #"|\d{1,2}"# + Self.ampm + ")(?:까지)?|(?:" + K + "|" + T + ")까지)", leaving: " " + Self.mark + " ")
+        guard let t = g?[0] else { return }
+        // 떼어 낸 글만 따로 읽음
+        var sub = AgendaParser(now: now, timeZone: cal.timeZone, monthFirst: monthFirst, guessPM: guessPM)
+        sub.s = t.replacingOccurrences(of: Self.mark, with: "").replacingOccurrences(of: #"^\s*(?:[~–-]|to|until|till)\s*"#, with: "", options: [.regularExpression, .caseInsensitive])
+        if let c = sub.takeClock(day: false, hint: "") { endHour = (c.hour, c.minute, !c.open) }
+    }
+
+    /// "1시간 동안", "90분간", "for 2 hours"
+    private mutating func takeLength() {
+        if let g = take(#"(?<![\p{L}\d])(?:(\d{1,2}|"# + Self.koH + #")\s*시간\s*(반)?\s*)?(?:(\d{1,3})\s*분\s*)?(?<=[간반분]|[간반분]\s)동안(?!\p{L})"#), !(g[1] + g[3]).isEmpty {
+            length = (Self.number(g[1]) ?? 0) * 60 + (g[2].isEmpty ? 0 : 30) + (Int(g[3]) ?? 0)
+        } else if let g = take(#"(?<!\p{L})for\s+(\d{1,3}(?:\.5)?|an?|"# + Self.enN + #")\s*(hours?|hrs?|h|minutes?|mins?|m)(?!\p{L})"#) {
+            length = Int((Double(g[1]) ?? Double(Self.number(g[1]) ?? 0)) * (g[2].lowercased().hasPrefix("h") ? 60 : 1))
+        }
+    }
+
+    private mutating func setEnd(_ start: Date) {
+        if let n = length, n > 0 { end = start.addingTimeInterval(Double(n) * 60); return }
+        guard let e = endHour else { return }
+        let hours = e.exact || e.h > 12 || e.h == 0 ? [e.h] : [e.h % 12, e.h % 12 + 12]
+        end = (0...1).flatMap { d in hours.compactMap { h in cal.date(byAdding: .day, value: d, to: start).flatMap { cal.date(bySettingHour: h, minute: e.m, second: 0, of: $0) } } }
+            .filter { $0 > start && $0.timeIntervalSince(start) <= 16 * 3600 }.min()
     }
 
     // MARK: 이름 다듬기

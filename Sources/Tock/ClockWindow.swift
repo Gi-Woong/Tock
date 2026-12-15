@@ -55,7 +55,7 @@ func clockSchedule(_ prefs: Prefs) -> AnyTimelineSchedule {
     if prefs.seconds && prefs.millis {
         return AnyTimelineSchedule(.periodic(from: .now, by: 1.0 / 30))
     }
-    if prefs.seconds || prefs.blinkColon || prefs.progress {
+    if prefs.seconds || prefs.blinkColon || prefs.progress || (prefs.showAgenda && prefs.agendaSeconds) {
         let start = Date(timeIntervalSinceReferenceDate: floor(Date().timeIntervalSinceReferenceDate))
         return AnyTimelineSchedule(.periodic(from: start, by: 0.5))
     }

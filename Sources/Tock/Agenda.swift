@@ -9,6 +9,7 @@ struct AgendaItem: Codable, Equatable, Identifiable {
     var id: String
     var title: String
     var start: Date
+    var end: Date?
     /// 캘린더 앱에서 이 일정을 여는 주소 (Mac 캘린더에서 온 일정만)
     var link: URL?
 }
@@ -16,7 +17,7 @@ struct AgendaItem: Codable, Equatable, Identifiable {
 /// 시계 아래 줄에 쓸 다음 일정
 struct AgendaLine: Equatable {
     var label: String      // "다음" / "지금"
-    var time: String       // "16:00"
+    var time: String       // "16:00", 진행 중이면 "~17:00"
     var title: String
     var left: String?      // "52분 후". 시작했으면 nil
 }
@@ -65,16 +66,16 @@ final class Agenda: ObservableObject {
     var recentTitles: [String] { d.stringArray(forKey: "agenda.titles") ?? [] }
     private func remember(_ title: String) { d.set(Array(([title] + recentTitles.filter { $0 != title }).prefix(20)), forKey: "agenda.titles") }
 
-    @discardableResult func add(_ title: String, at start: Date) -> String {
-        let e = AgendaItem(id: UUID().uuidString, title: title, start: start)
+    @discardableResult func add(_ title: String, at start: Date, until end: Date? = nil) -> String {
+        let e = AgendaItem(id: UUID().uuidString, title: title, start: start, end: end)
         manual = (manual + [e]).sorted { $0.start < $1.start }
         save()
         remember(title)
         return e.id
     }
-    func update(_ id: String, title: String, at start: Date) {
+    func update(_ id: String, title: String, at start: Date, until end: Date? = nil) {
         guard manual.contains(where: { $0.id == id }) else { return }
-        manual = manual.map { $0.id == id ? AgendaItem(id: id, title: title, start: start) : $0 }.sorted { $0.start < $1.start }
+        manual = manual.map { $0.id == id ? AgendaItem(id: id, title: title, start: start, end: end) : $0 }.sorted { $0.start < $1.start }
         save()
     }
     func remove(_ id: String) {
@@ -160,7 +161,7 @@ final class Agenda: ObservableObject {
                 let now = Date()
                 let q = store.predicateForEvents(withStart: min(dayStart, now.addingTimeInterval(-Self.grace)), end: now.addingTimeInterval(Self.horizon + 600), calendars: use)
                 items = store.events(matching: q).filter(Self.counts).map {
-                    AgendaItem(id: "\($0.calendarItemIdentifier)|\($0.startDate.timeIntervalSince1970)", title: $0.title ?? "", start: $0.startDate,
+                    AgendaItem(id: "\($0.calendarItemIdentifier)|\($0.startDate.timeIntervalSince1970)", title: $0.title ?? "", start: $0.startDate, end: $0.endDate,
                                link: Self.link(id: $0.calendarItemIdentifier, start: $0.hasRecurrenceRules || $0.isDetached ? $0.startDate : nil))
                 }
             }
@@ -203,18 +204,33 @@ final class Agenda: ObservableObject {
         return coming
     }
 
-    func line(at now: Date, prefs: Prefs) -> AgendaLine? {
-        guard prefs.showAgenda, let e = next(at: now) else { return nil }
-        let name = Self.clean(e.title)
-        let left = e.start.timeIntervalSince(now)
-        return AgendaLine(label: L(left > 0 ? "다음" : "지금"), time: ClockTime.endText(e.start, prefs),
-                          title: name.isEmpty ? L("제목 없는 일정") : name, left: left > 0 ? Self.leftText(left) : nil)
+    /// 끝나는 시각을 아는 진행 중 일정 (겹치면 나중에 시작한 것)
+    func current(at now: Date) -> AgendaItem? {
+        (manual + synced).filter { $0.start <= now && ($0.end ?? .distantPast) > now }.max { $0.start < $1.start }
     }
 
-    /// "52분 후", "5시간 43분 후". 분 단위로 올림
-    static func leftText(_ t: TimeInterval) -> String {
-        let m = max(1, Int((t / 60).rounded(.up)))
-        return String(format: L("%@ 후"), TimeFormat.spoken(m * 60))
+    /// 시계 아래에 쓸 줄: 진행 중인 일정(끝나기까지)과 다음 일정(시작하기까지)
+    func lines(at now: Date, prefs: Prefs) -> [AgendaLine] {
+        guard prefs.showAgenda else { return [] }
+        func name(_ e: AgendaItem) -> String { let t = Self.clean(e.title); return t.isEmpty ? L("제목 없는 일정") : t }
+        func line(_ e: AgendaItem) -> AgendaLine {
+            let left = e.start.timeIntervalSince(now)
+            return AgendaLine(label: L(left > 0 ? "다음" : "지금"), time: ClockTime.endText(e.start, prefs), title: name(e), left: left > 0 ? Self.leftText(left) : nil)
+        }
+        guard prefs.agendaCurrent, let c = current(at: now), let end = c.end else { return next(at: now).map { [line($0)] } ?? [] }
+        let coming = (manual + synced).filter { $0.start > now && $0.start <= now.addingTimeInterval(Self.horizon) }.min { $0.start < $1.start }
+        return [AgendaLine(label: L("지금"), time: "~" + ClockTime.endText(end, prefs), title: name(c), left: Self.leftText(end.timeIntervalSince(now), format: "%@ 남음"))]
+            + (coming.map { [line($0)] } ?? [])
+    }
+
+    /// "1시간 32분 후", "1:32 후", 초까지면 "1:32:05 후". 초가 없으면 분 단위로 올림
+    static func leftText(_ t: TimeInterval, format: String = "%@ 후", prefs: Prefs = .shared) -> String {
+        let sec = prefs.agendaSeconds
+        let n = sec ? max(1, Int(t.rounded(.up))) : max(1, Int((t / 60).rounded(.up))) * 60
+        guard prefs.agendaDigits else { return String(format: L(format), TimeFormat.spoken(n)) }
+        let h = n / 3600, m = n / 60 % 60, s = n % 60
+        let text = !sec ? String(format: "%d:%02d", h, m) : h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+        return String(format: L(format), text)
     }
 
     /// 줄바꿈과 그림 문자를 뺌 (시계는 글자 윤곽으로 그려서 컬러 그림 문자를 그릴 수 없음)
@@ -227,9 +243,9 @@ final class Agenda: ObservableObject {
 
     /// 날짜가 없으면 오늘, 이미 지난 시각이면 내일
     static func parse(_ raw: String, now: Date = Date(), timeZone: TimeZone = Prefs.shared.timeZone, monthFirst: Bool = Prefs.shared.uiLang.monthFirst,
-                      guessPM: Bool = [.ko, .en].contains(Prefs.shared.uiLang)) -> (title: String, start: Date)? {
+                      guessPM: Bool = [.ko, .en].contains(Prefs.shared.uiLang)) -> (title: String, start: Date, end: Date?)? {
         var p = AgendaParser(now: now, timeZone: timeZone, monthFirst: monthFirst, guessPM: guessPM)
-        return p.parse(raw)
+        return p.parse(raw).map { ($0.title, $0.start, p.end) }
     }
 
     /// 수정할 때 입력란에 넣는 시각. 다시 읽을 수 있는 꼴: "17:30", "12/20 15:00"
@@ -260,11 +276,18 @@ extension AppLang {
 // MARK: - 시계에 그릴 글자 (시계 폭에 맞춤)
 
 enum AgendaText {
+    /// 여러 줄이면 가장 작은 글자에 맞춰 크기를 같게
+    static func fit(_ list: [AgendaLine], size: CGFloat, width: CGFloat) -> (lines: [String], font: NSFont, width: CGFloat) {
+        var all = list.map { fit($0, size: size, width: width) }
+        let small = all.map(\.font.pointSize).min() ?? size
+        if all.contains(where: { $0.font.pointSize > small }) { all = list.map { fit($0, size: small, width: width, shrink: false) } }
+        return (all.flatMap(\.lines), all.first?.font ?? Fonts.pretendard(size, weight: .medium), all.map(\.width).max() ?? 0)
+    }
     /// 한 줄에 안 들어가면 글자를 조금 줄임 → 앞말 빼기 → 남은 시간을 둘째 줄로 → 제목 줄임
-    static func fit(_ a: AgendaLine, size: CGFloat, width: CGFloat) -> (lines: [String], font: NSFont, width: CGFloat) {
+    static func fit(_ a: AgendaLine, size: CGFloat, width: CGFloat, shrink: Bool = true) -> (lines: [String], font: NSFont, width: CGFloat) {
         func font(_ s: CGFloat) -> NSFont { Fonts.pretendard(s, weight: .medium) }
         func w(_ t: String, _ f: NSFont) -> CGFloat { TextPath.make(t, font: f).1 }
-        let small = max(size * 0.85, min(size, 9))
+        let small = shrink ? max(size * 0.85, min(size, 9)) : size
         for (s, label) in [(size, true), (small, true), (small, false)] {
             let t = (label ? a.label + ": " : "") + a.time + " " + a.title + (a.left.map { " (" + $0 + ")" } ?? "")
             if w(t, font(s)) <= width { return ([t], font(s), w(t, font(s))) }
@@ -321,7 +344,7 @@ struct AgendaEditor: View {
 
     private func add() {
         guard let p = Agenda.parse(text) else { return }
-        agenda.add(p.title, at: p.start)
+        agenda.add(p.title, at: p.start, until: p.end)
         prefs.showAgenda = true
         text = ""
         added()
@@ -430,22 +453,25 @@ struct AgendaInputView: View {
     }
 
     /// 지금 적은 글이 어떤 일정이 되는지. 수정 중에 시각을 건드리지 않았으면 원래 시각 그대로
-    private var parsed: (title: String, start: Date)? {
+    private var parsed: (title: String, start: Date, end: Date?)? {
         if let e = editing, text.hasPrefix(e.stamp + " ") {
             let t = text.dropFirst(e.stamp.count).trimmingCharacters(in: .whitespaces)
-            return t.isEmpty ? nil : (t, e.item.start)
+            return t.isEmpty ? nil : (t, e.item.start, e.item.end)
         }
         return Agenda.parse(text)
     }
     /// 입력 중에는 어떻게 저장될지 미리 보여 줌
     private var message: String? {
         if let note { return note }
-        return parsed.map { "= " + Agenda.when($0.start, prefs: prefs) + "  " + $0.title }
+        return parsed.map { "= " + describe($0) }
+    }
+    private func describe(_ p: (title: String, start: Date, end: Date?)) -> String {
+        Agenda.when(p.start, prefs: prefs) + (p.end.map { "–" + ClockTime.endText($0, prefs) } ?? "") + "  " + p.title
     }
 
     var body: some View {
         let th = prefs.theme.theme
-        TimelineView(.everyMinute) { _ in content(AgendaListMetrics(prefs: prefs), th) }
+        TimelineView(.periodic(from: .now, by: state.opened && prefs.agendaSeconds ? 1 : 15)) { _ in content(AgendaListMetrics(prefs: prefs), th) }
         .frame(width: width, alignment: .leading)
         .background(plate(th))
         .environment(\.colorScheme, th.isLight ? .light : .dark)
@@ -612,9 +638,10 @@ struct AgendaInputView: View {
 
     private func row(_ r: Agenda.Row, day: String?, _ m: AgendaListMetrics, _ th: Theme, _ f: NSFont, _ timeWidth: CGFloat, _ now: Date) -> some View {
         let left = r.item.start.timeIntervalSince(now)
+        let running = left <= 0 ? r.item.end.map { $0.timeIntervalSince(now) }.flatMap { $0 > 0 ? $0 : nil } : nil
         return AgendaRowView(row: r, day: day, time: ClockTime.endText(r.item.start, prefs), timeWidth: timeWidth,
-                             left: day != nil ? nil : left > 0 ? Agenda.leftText(left) : L(-left < Agenda.grace ? "지금" : "지남"),
-                             past: -left >= Agenda.grace, editing: editing?.item.id == r.id, fresh: fresh == r.id, theme: th, font: f, inset: size * 0.9,
+                             left: day != nil ? nil : left > 0 ? Agenda.leftText(left) : running.map { Agenda.leftText($0, format: "%@ 남음") } ?? L(-left < Agenda.grace ? "지금" : "지남"),
+                             past: running == nil && -left >= Agenda.grace, editing: editing?.item.id == r.id, fresh: fresh == r.id, theme: th, font: f, inset: size * 0.9,
                              edit: { edit(r.item) }, open: { if let u = r.item.link { NSWorkspace.shared.open(u) } }, remove: { agenda.remove(r.id) }, undo: { agenda.undoRemove() })
             .frame(height: m.row)
     }
@@ -647,14 +674,14 @@ struct AgendaInputView: View {
         let id: String
         if let e = editing {
             id = e.item.id
-            agenda.update(id, title: p.title, at: p.start)
+            agenda.update(id, title: p.title, at: p.start, until: p.end ?? editing.flatMap { e in e.item.end.map { p.start.addingTimeInterval($0.timeIntervalSince(e.item.start)) } })
         } else {
-            id = agenda.add(p.title, at: p.start)
+            id = agenda.add(p.title, at: p.start, until: p.end)
             prefs.showAgenda = true
         }
         editing = nil
         text = ""
-        show("✓ " + Agenda.when(p.start, prefs: prefs) + "  " + p.title, for: 3)
+        show("✓ " + describe(p), for: 3)
         fresh = id
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if fresh == id { fresh = nil } }
         // 목록을 펼쳐 놓았으면 이어서 적을 수 있게 키보드를 그대로 둠
@@ -898,6 +925,12 @@ struct AgendaSettings: View {
         Form {
             Section {
                 Toggle(L("시계에 다음 일정 표시"), isOn: $prefs.showAgenda)
+                Toggle(L("진행 중인 일정의 남은 시간 표시"), isOn: $prefs.agendaCurrent).disabled(!prefs.showAgenda)
+                Picker(L("남은 시간 형식"), selection: $prefs.agendaDigits) {
+                    Text(TimeFormat.spoken(5520)).tag(false)
+                    Text("1:32").tag(true)
+                }
+                Toggle(L("남은 시간에 초 표시"), isOn: $prefs.agendaSeconds)
                 Toggle(L("시계 아래 일정 입력란"), isOn: $prefs.agendaInput)
             } footer: {
                 SettingsFooter(L("24시간 안에 시작하는 가장 가까운 일정 하나를 시계 아래에 표시합니다."))

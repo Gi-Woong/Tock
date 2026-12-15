@@ -250,10 +250,10 @@ struct ClockLayout {
         top = 0   // 신호등은 시계 위 별도 캡슐(아일랜드)에 표시
         var w = px * 2 + ampmW + dayW + hmW + (time.smallText != nil ? h * 0.22 + secW : 0)
         w = max(w, px * 2 + dateW)
-        if let a = time.agenda {
+        if !time.agenda.isEmpty {
             // 시계 폭은 그대로 두고 글자를 맞춤. 짧은 제목도 못 들어갈 때만 넓어짐
             let size = max(fs * 0.27, 9)
-            let t = AgendaText.fit(a, size: size, width: w - px * 2)
+            let t = AgendaText.fit(time.agenda, size: size, width: w - px * 2)
             agendaText = t.lines; agendaFont = t.font
             agendaLine = t.font.pointSize * 1.35
             agendaH = size * 0.74 + max(fs * 0.24, 7) + agendaLine * CGFloat(t.lines.count - 1)
