@@ -229,7 +229,7 @@ namespace Tock
             {
                 if (!island.IsVisible) island.Show();
                 island.RaiseTopmost();
-                outside.Start();
+                if (!outside.IsEnabled) { Native.Clicked(1); Native.Clicked(2); outside.Start(); }   // 예전 클릭 기록을 비우고 시작
             }
             else { island.Hide(); outside.Stop(); }
             if (p.Locked) toolbar.Hide();
@@ -267,7 +267,8 @@ namespace Tock
         /// 시계 밖을 클릭하면 캡슐을 닫음
         void CheckOutside()
         {
-            if (!Native.Down(1) && !Native.Down(2)) return;
+            // | 로 둘 다 호출해 양쪽 버튼의 '눌린 적 있음' 표시를 함께 비움
+            if (!(Native.Clicked(1) | Native.Clicked(2))) return;
             var c = Native.Cursor();
             foreach (var w in new Window[] { this, island, toolbar }) if (w.IsVisible && w.Frame().Has(c)) return;
             SetActive(false);
