@@ -175,6 +175,11 @@ struct ClockConfig: Equatable {
     static var screenLimit: Double = .infinity
     static func fittedFontSize(_ p: Prefs) -> CGFloat { CGFloat(min(p.fontSize, max(screenLimit, Prefs.fontSizeRange.lowerBound))) }
 
+    /// 시계 모서리. 툴바 · 일정 입력란 · LAP 목록도 이 값을 같이 씀
+    var radius: CGFloat { max(0.28 * fontSize * (face == .digital ? 0.85 : 0.78), 8) }
+    /// 높이가 낮은 판은 반원까지만
+    static func radius(_ p: Prefs, height: CGFloat = .infinity) -> CGFloat { min(ClockConfig(p).radius, height / 2) }
+
     init(_ p: Prefs) {
         let eng = TimerEngine.shared
         mode = p.mode
@@ -261,7 +266,7 @@ struct ClockLayout {
         } else { agendaText = []; agendaFont = nil; agendaH = 0; agendaLine = 0 }
         width = ceil(w)
         height = ceil(top + py * 2 + h + dateH + agendaH + progH)
-        radius = max(0.28 * h, 8)
+        radius = c.radius
     }
 }
 

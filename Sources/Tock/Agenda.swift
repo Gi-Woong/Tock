@@ -559,9 +559,11 @@ struct AgendaInputView: View {
     }
 
     private func plate(_ th: Theme) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 10)
         let line = state.keyboard ? th.fg.opacity(0.6) : th.stroke.opacity(th.strokeOpacity)
-        return shape.fill(th.bg.opacity(max(prefs.opacity, state.opened ? 0.92 : 0.6))).overlay(shape.strokeBorder(line))
+        return GeometryReader { g in
+            let shape = RoundedRectangle(cornerRadius: ClockConfig.radius(prefs, height: g.size.height))
+            shape.fill(th.bg.opacity(max(prefs.opacity, state.opened ? 0.92 : 0.6))).overlay(shape.strokeBorder(line))
+        }
     }
 
     // MARK: 입력 줄
@@ -629,7 +631,7 @@ struct AgendaInputView: View {
             }
         }
         .frame(height: min(m.height, listLimit))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: ClockConfig.radius(prefs), bottomTrailingRadius: ClockConfig.radius(prefs)))
     }
 
     private func head(_ title: String, _ rows: [Agenda.Row], _ m: AgendaListMetrics, _ th: Theme) -> some View {

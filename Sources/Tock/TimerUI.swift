@@ -189,9 +189,9 @@ struct LapsView: View {
         let digital = prefs.face == .digital
         let offset = min(scroll.offset, m.maxOffset)
         return Canvas { ctx, size in
-            let rect = CGRect(origin: .zero, size: size)
-            ctx.fill(Path(roundedRect: rect, cornerRadius: min(14, m.h * 0.3)), with: .color(th.bg.opacity(max(prefs.opacity, 0.6))))
-            ctx.stroke(Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: min(14, m.h * 0.3)), with: .color(th.stroke.opacity(th.strokeOpacity)), lineWidth: 1)
+            let rect = CGRect(origin: .zero, size: size), radius = ClockConfig.radius(prefs, height: size.height)
+            ctx.fill(Path(roundedRect: rect, cornerRadius: radius), with: .color(th.bg.opacity(max(prefs.opacity, 0.6))))
+            ctx.stroke(Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: radius - 0.5), with: .color(th.stroke.opacity(th.strokeOpacity)), lineWidth: 1)
             let sepColor: Color = th.isLight ? .black.opacity(0.08) : .white.opacity(0.10)
             let right = size.width - m.px
 
