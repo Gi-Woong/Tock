@@ -61,7 +61,7 @@ namespace Tock
             return box;
         }
 
-        public static FrameworkElement Toolbar(Prefs p, Action settings, Action hide)
+        public static FrameworkElement Toolbar(Prefs p, Action settings, Action hide, Action<UIElement> modeMenu, Action setup)
         {
             var th = p.Theme;
             var fg = (th.IsLight ? U.Hex(0x1D1D1F) : U.Hex(0xF5F5F7)).Brush();
@@ -77,10 +77,35 @@ namespace Tock
                 if (row.Children.Count > 0) b.Margin = new Thickness(4, 0, 0, 0);
                 row.Children.Add(b);
             }
-            Btn(p.Seconds ? "stopwatch_fill" : "stopwatch", p.Seconds, L10n.Get("초 표시") + " (Ctrl+Alt+S)", () => p.Seconds = !p.Seconds);
-            Btn(p.Locked ? "pin_fill" : "pin", p.Locked, L10n.Get("위치 고정 (클릭 통과)") + " (Ctrl+Alt+L)", () => p.Locked = !p.Locked);
+            string Tip(string key, char k) => L10n.Get(key) + " (" + HotKeys.Label(k) + ")";
+            // 모드: 아이콘 + 펼침 표시 → 모드 메뉴
+            var pair = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            pair.Children.Add(Icons.View(Modes.Icon(p.Mode), 15, fg));
+            var down = Icons.View("chevron_down", 7, fg); down.Opacity = .6; down.Margin = new Thickness(2, 0, 0, 0);
+            pair.Children.Add(down);
+            Border mode = null;
+            mode = Round(34, 24, 6, pair, () => modeMenu(mode), Tip("모드", 'M'));
+            Brush lit = (th.IsLight ? U.Hex(0, .08) : U.Hex(0xFFFFFF, .10)).Brush();
+            mode.MouseEnter += (s, e) => mode.Background = lit; mode.MouseLeave += (s, e) => mode.Background = Brushes.Transparent;
+            row.Children.Add(mode);
+            row.Children.Add(new Border { Width = 1, Height = 16, Background = fg, Opacity = .18, Margin = new Thickness(4, 0, 1, 0), VerticalAlignment = VerticalAlignment.Center });
+            var eng = TimerEngine.I;
+            if (p.Mode == Mode.Clock) Btn(p.Seconds ? "stopwatch_fill" : "stopwatch", p.Seconds, Tip("초 표시", 'S'), () => p.Seconds = !p.Seconds);
+            else if (p.Mode == Mode.Timer)
+            {
+                var on = eng.Phase == Phase.Running;
+                if (eng.Phase == Phase.Idle) Btn("slider_horizontal_3", false, L10n.Get("타이머 설정…"), setup);
+                Btn(on ? "pause_fill" : "play_fill", false, Tip(on ? "일시 정지" : eng.Phase == Phase.Paused ? "계속" : eng.Phase == Phase.Finished ? "알림 끄기" : "시작", 'G'), eng.StartPause, 14);
+                Btn("arrow_counterclockwise", false, Tip("초기화", 'E'), eng.Reset, 14);
+            }
+            else
+            {
+                Btn(eng.SwRunning ? "pause_fill" : "play_fill", false, Tip(eng.SwRunning ? "일시 정지" : eng.SwActive ? "계속" : "시작", 'G'), eng.SwStartPause, 14);
+                Btn(eng.SwRunning ? "flag_fill" : "arrow_counterclockwise", false, Tip(eng.SwRunning ? "LAP" : "초기화", 'E'), eng.SwLapReset, 14);
+            }
+            Btn(p.Locked ? "pin_fill" : "pin", p.Locked, Tip("위치 고정 (클릭 통과)", 'L'), () => p.Locked = !p.Locked);
             Btn("gear_alt", false, L10n.Get("설정"), settings);
-            Btn("xmark", false, L10n.Get("시계 숨기기") + " (Ctrl+Alt+T)", hide, 13);
+            Btn("xmark", false, Tip("시계 숨기기", 'T'), hide, 13);
             return new Border
             {
                 Height = RowHeight, CornerRadius = new CornerRadius(10), Padding = new Thickness(5, 0, 5, 0), BorderThickness = new Thickness(1), Child = row,
@@ -94,10 +119,13 @@ namespace Tock
         readonly App app;
         readonly Prefs p = Prefs.I;
         readonly ClockView view = new ClockView();
-        readonly FloatingWindow island = new FloatingWindow(), toolbar = new FloatingWindow();
+        readonly FloatingWindow island = new FloatingWindow(), toolbar = new FloatingWindow(), laps = new FloatingWindow();
+        readonly LapsView lapsView = new LapsView();
         readonly DispatcherTimer tick = new DispatcherTimer(DispatcherPriority.Render), hideTool = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) },
             outside = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
-        bool active, placed;
+        bool active, placed, dismissed;
+        double shownFont = 40;
+        string lapsKey;
 
         // 드래그·크기 조절 상태 (모두 물리 픽셀)
         Native.POINT startMouse;
@@ -118,6 +146,10 @@ namespace Tock
             view.MouseLeave += (s, e) => { Hover(false); if (!pressed) Cursor = Cursors.Arrow; };
             toolbar.MouseEnter += (s, e) => Hover(true);
             toolbar.MouseLeave += (s, e) => Hover(false);
+            laps.Content = lapsView;
+            laps.MouseEnter += (s, e) => Hover(true);
+            laps.MouseLeave += (s, e) => Hover(false);
+            laps.MouseRightButtonUp += (s, e) => app.ShowMenu(false);
             DpiChanged += (s, e) => Dispatcher.BeginInvoke((Action)(() => { if (!pressed) Draw(true); }));
             LocationChanged += (s, e) => PlaceRow();
         }
@@ -127,20 +159,31 @@ namespace Tock
         public void Apply()
         {
             var show = p.ClockVisible && !app.Minimized && !app.IsFullscreen;
-            this.MakeFloating(p.Locked);
-            foreach (var w in new Window[] { this, island, toolbar }) w.ExcludeFromCapture(p.HideInShare);
+            this.MakeFloating(p.Locked); laps.MakeFloating(p.Locked);
+            foreach (var w in new Window[] { this, island, toolbar, laps }) w.ExcludeFromCapture(p.HideInShare);
             if (p.Locked) active = false;
             if (!show)
             {
                 active = false; tick.Stop(); outside.Stop();
-                island.Hide(); toolbar.Hide(); Hide();
+                island.Hide(); toolbar.Hide(); laps.Hide(); Hide();
                 return;
             }
             island.Content = Parts.Capsule(p.Theme, app.HideClock, app.Minimize, app.ToggleFullscreen);
-            toolbar.Content = Parts.Toolbar(p, () => app.OpenSettings(0), app.HideClock);
+            BuildToolbar();
+            lapsKey = null;
             if (!IsVisible) Show();
             Draw(true);
             UpdateRow();
+        }
+
+        void BuildToolbar() => toolbar.Content = Parts.Toolbar(p, () => app.OpenSettings(0), app.HideClock, app.ShowModeMenu, app.ShowTimerSetup);
+
+        /// 타이머·스톱워치 상태가 바뀜
+        public void EngineChanged()
+        {
+            if (!IsVisible) return;
+            BuildToolbar();
+            Draw(); PlaceRow();
         }
 
         /// 시계를 그리고, 다음에 바뀔 때까지만 기다림
@@ -150,6 +193,7 @@ namespace Tock
             var t = new ClockTime(now, p);
             var font = Math.Min(p.FontSize, MaxFont(t));
             var layout = new ClockLayout(p, t, font);
+            shownFont = font;
             view.Active = active; view.BackgroundOpacity = p.Opacity;
             view.Update(p, t, layout);
             Resize(layout);
@@ -159,7 +203,25 @@ namespace Tock
 
         public static TimeSpan NextTick(Prefs p, DateTime now)
         {
-            if (p.Seconds && p.Millis) return TimeSpan.FromMilliseconds(33);
+            var eng = TimerEngine.I;
+            var fast = TimeSpan.FromMilliseconds(33);
+            // 남은 시간·잰 시간의 초가 바뀌는 순간은 벽시계와 어긋나므로 따로 계산
+            TimeSpan Until(double v, bool down) { var f = v - Math.Floor(v); return TimeSpan.FromMilliseconds(Math.Max(5, (down ? f : 1 - f) * 1000 + 2)); }
+            TimeSpan Blink() { var f = Clk.Now() % .5; return TimeSpan.FromMilliseconds((.5 - f) * 1000 + 2); }
+            TimeSpan timer = eng.Phase == Phase.Running || eng.Phase == Phase.Finished ? Until(eng.Remaining(), true) : TimeSpan.FromSeconds(1),
+                watch = eng.SwRunning ? Until(eng.Elapsed(), false) : TimeSpan.FromSeconds(1);
+            if (p.Mode == Mode.Timer)
+                return eng.Phase == Phase.Paused || eng.Phase == Phase.Finished ? Blink() : eng.Phase == Phase.Running && p.TimerMillis ? fast : timer;
+            if (p.Mode == Mode.Stopwatch)
+                return eng.SwRunning ? p.StopwatchCentis ? fast : watch : Blink();
+            if (p.Seconds && p.Millis) return fast;
+            var clock = NextClock(p, now);
+            if (eng.TimerActive && timer < clock) return timer;
+            return !eng.TimerActive && eng.SwActive && watch < clock ? watch : clock;
+        }
+
+        static TimeSpan NextClock(Prefs p, DateTime now)
+        {
             var ms = now.Millisecond;
             if (p.BlinkColon) return TimeSpan.FromMilliseconds(ms < 500 ? 502 - ms : 1002 - ms);
             return TimeSpan.FromMilliseconds(1002 - ms + (p.Seconds ? 0 : (59 - now.Second) * 1000));
@@ -254,14 +316,46 @@ namespace Tock
             ic.Measure(inf); tc.Measure(inf);
             var d = this.Dpi();
             int Px(double v) => (int)Math.Ceiling(v * d);
+            PlaceLaps();
             int iw = Px(ic.DesiredSize.Width), tw = Px(tc.DesiredSize.Width), h = Px(Parts.RowHeight), gap = Px(4), sp = Px(6);
             var f = this.Frame(); var a = Native.WorkArea(this.Handle());
             var y = f.T - gap - h;
-            if (y < a.T) y = Math.Min(f.B + gap, a.B - gap - h);
+            if (y < a.T)
+            {
+                // 아래에 LAP 목록이 붙어 있으면 덮지 않고 그 밑으로
+                var bottom = laps.IsVisible && laps.Frame().T >= f.B ? laps.Frame().B : f.B;
+                y = Math.Min(bottom + gap, a.B - gap - h);
+            }
             var ix = Math.Max(Math.Min(f.L, a.R - gap - iw - sp - tw), a.L + gap);
             var tx = Math.Max(Math.Min(f.R, a.R - gap) - tw, ix + iw + sp);
             if (island.IsVisible) island.SetFrame(ix, y, iw, h);
             if (toolbar.IsVisible) toolbar.SetFrame(tx, y, tw, h);
+        }
+
+        /// LAP 목록: 시계 바로 아래, 자리가 없으면 위(툴바 위). 둘 다 모자라면 넓은 쪽에 들어가는 줄만 보이고 나머지는 스크롤
+        void PlaceLaps()
+        {
+            var eng = TimerEngine.I;
+            if (p.Mode != Mode.Stopwatch || !p.LapsVisible || eng.Laps.Count == 0 || !IsVisible) { laps.Hide(); lapsKey = null; return; }
+            var d = this.Dpi(); int gap = (int)Math.Ceiling(4 * d), row = (int)Math.Ceiling(Parts.RowHeight * d);
+            var f = this.Frame(); var a = Native.WorkArea(this.Handle());
+            int roomBelow = a.B - f.B - gap, aboveY = f.T - gap * 2 - row, roomAbove = aboveY - a.T;
+            if (f.T - gap - row < a.T) { roomBelow -= row + gap * 2; roomAbove = 0; }   // 툴바도 아래에 놓이므로 그 자리를 남김
+
+            var list = eng.LapSplits(); var width = f.W / d;
+            var m = new LapsMetrics(p, list, shownFont, width);
+            int H() => (int)Math.Ceiling(m.Height * d);
+            var below = H() <= roomBelow || H() > roomAbove && roomBelow >= roomAbove;
+            var room = below ? roomBelow : roomAbove;
+            if (H() > room)
+            {
+                m = new LapsMetrics(p, list, shownFont, width, Math.Max(0, room - 1) / d);
+                if (H() > room) { laps.Hide(); lapsKey = null; return; }   // 한 줄도 안 들어가면 숨김
+            }
+            var key = string.Join("|", m.Count, list[0].Total, m.Width, m.Height, m.Rows, shownFont);
+            if (key != lapsKey) { lapsKey = key; lapsView.Update(list, m); }
+            if (!laps.IsVisible) { laps.Show(); laps.RaiseTopmost(); }
+            laps.SetFrame(f.L, below ? f.B + gap : aboveY - H(), f.W, H());
         }
 
         /// 시계 밖을 클릭하면 캡슐을 닫음
@@ -270,7 +364,7 @@ namespace Tock
             // | 로 둘 다 호출해 양쪽 버튼의 '눌린 적 있음' 표시를 함께 비움
             if (!(Native.Clicked(1) | Native.Clicked(2))) return;
             var c = Native.Cursor();
-            foreach (var w in new Window[] { this, island, toolbar }) if (w.IsVisible && w.Frame().Has(c)) return;
+            foreach (var w in new Window[] { this, island, toolbar, laps }) if (w.IsVisible && w.Frame().Has(c)) return;
             SetActive(false);
         }
 
@@ -291,9 +385,17 @@ namespace Tock
 
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
         {
-            if (e.ClickCount == 2) { p.Seconds = !p.Seconds; return; }
+            var eng = TimerEngine.I;
+            if (e.ClickCount >= 2 && dismissed) return;   // 끈 클릭에 이어진 클릭으로 다시 시작하지 않게
+            dismissed = false;
+            if (e.ClickCount == 2)
+            {
+                if (p.Mode == Mode.Clock) p.Seconds = !p.Seconds; else if (p.Mode == Mode.Timer) eng.StartPause(); else eng.SwStartPause();
+                return;
+            }
+            if (eng.Phase == Phase.Finished && p.Mode != Mode.Stopwatch) { dismissed = true; eng.Reset(); return; }   // 끝난 타이머: 클릭으로 끄기
             (edgeX, edgeY) = EdgeAt(e.GetPosition(this));
-            startMouse = Native.Cursor(); startFrame = this.Frame(); startFont = p.FontSize;
+            startMouse = Native.Cursor(); startFrame = this.Frame(); startFont = shownFont;
             pressed = true; dragged = false;
             CaptureMouse();
         }
@@ -345,8 +447,15 @@ namespace Tock
         protected override void OnMouseWheel(MouseWheelEventArgs e)
         {
             var up = e.Delta > 0;
+            var eng = TimerEngine.I;
             if (Native.Down(0x12)) p.Opacity += up ? .1 : -.1;
-            else p.FontSize = Math.Round(U.Clamp(p.FontSize * (up ? 1.1 : 1 / 1.1), 16, MaxFont(new ClockTime(ClockTime.Now(p), p))), 1);
+            else if (p.Mode == Mode.Timer && eng.Phase == Phase.Idle)
+            {
+                // 대기 중인 타이머: 1분(Shift 10초)씩
+                var step = Native.Down(0x10) ? 10 : 60;
+                eng.SetDuration(Math.Max(step, Math.Round((eng.Duration + (up ? step : -step)) / step) * step));
+            }
+            else p.FontSize = Math.Round(U.Clamp(shownFont * (up ? 1.1 : 1 / 1.1), 16, MaxFont(new ClockTime(ClockTime.Now(p), p))), 1);
         }
 
         protected override void OnMouseRightButtonUp(MouseButtonEventArgs e) => app.ShowMenu(false);
@@ -364,6 +473,7 @@ namespace Tock
         readonly ContentControl capsule = new ContentControl();
         readonly DispatcherTimer tick = new DispatcherTimer(DispatcherPriority.Render), idle = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) }, hudTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         Native.POINT last;
+        bool dismissed;
 
         public FullscreenWindow(App app, IntPtr near)
         {
@@ -385,9 +495,10 @@ namespace Tock
             hudTimer.Tick += (s, e) => { hudTimer.Stop(); hud.Text = ""; };
             idle.Tick += (s, e) => { idle.Stop(); hint.Visibility = capsule.Visibility = Visibility.Hidden; Cursor = Cursors.None; };
             MouseMove += (s, e) => { var c = Native.Cursor(); if (c.X != last.X || c.Y != last.Y) { last = c; Wake(); } };
-            MouseDoubleClick += (s, e) => app.ToggleFullscreen();
-            p.Changed += OnPrefs;
-            Closed += (s, e) => { p.Changed -= OnPrefs; tick.Stop(); idle.Stop(); hudTimer.Stop(); };
+            MouseDoubleClick += (s, e) => { if (!dismissed) app.ToggleFullscreen(); };
+            p.Changed += OnPrefs; TimerEngine.I.Changed += Draw;
+            MouseLeftButtonDown += (s, e) => { if (TimerEngine.I.Phase == Phase.Finished && p.Mode != Mode.Stopwatch) { TimerEngine.I.Reset(); dismissed = true; } else if (e.ClickCount == 1) dismissed = false; };
+            Closed += (s, e) => { p.Changed -= OnPrefs; TimerEngine.I.Changed -= Draw; tick.Stop(); idle.Stop(); hudTimer.Stop(); };
             OnPrefs();
         }
 

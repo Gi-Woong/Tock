@@ -115,10 +115,21 @@ namespace Tock
                 "Если часы скрыты, нажмите Ctrl+Alt+T. Повторный запуск Tock открывает эти настройки.",
                 "घड़ी न दिखे तो Ctrl+Alt+T दबाएँ। Tock फिर से चलाने पर ये सेटिंग्स खुलती हैं।",
                 "หากไม่เห็นนาฬิกา ให้กด Ctrl+Alt+T การเปิด Tock อีกครั้งจะเปิดการตั้งค่านี้");
+            Add("트레이 아이콘", "Tray Icon", "トレイアイコン", "托盘图标", "系統匣圖示", "Icono de la bandeja", "Icône de notification", "Infobereichssymbol", "Icona di notifica", "Ícone da bandeja", "Значок в области уведомлений", "ट्रे आइकन", "ไอคอนถาดระบบ");
+            Add("트레이 아이콘에 남은 시간 표시", "Show Remaining Time in Tray Icon", "トレイアイコンに残り時間を表示", "在托盘图标中显示剩余时间", "在系統匣圖示顯示剩餘時間",
+                "Mostrar tiempo restante en el icono de la bandeja", "Afficher le temps restant dans l’icône de notification", "Restzeit im Infobereichssymbol anzeigen",
+                "Mostra tempo rimanente nell’icona di notifica", "Mostrar tempo restante no ícone da bandeja", "Показывать оставшееся время на значке", "ट्रे आइकन में शेष समय दिखाएँ", "แสดงเวลาที่เหลือบนไอคอนถาดระบบ");
         }
         static void Add(string ko, params string[] v) => table[ko] = new[] { ko }.Concat(v).ToArray();
 
-        public static string Get(string key) => table.TryGetValue(key, out var r) ? r[Prefs.I.UiLang.Column] : key;
+        /// 맥 문구 속 단축키 표기를 윈도우에서 실제로 쓰는 조합으로
+        public static string Get(string key)
+        {
+            var s = Find(key);
+            foreach (var k in "TE") s = s.Replace("⌥⌘" + k, HotKeys.Label(k)).Replace("Ctrl+Alt+" + k, HotKeys.Label(k));
+            return s;
+        }
+        static string Find(string key) => table.TryGetValue(key, out var r) ? r[Prefs.I.UiLang.Column] : key;
         public static string Country(string code, Lang l) => countries.TryGetValue(code, out var r) ? r[l.Column] : code;
         public static bool Has(string key) => table.ContainsKey(key);
     }
@@ -257,12 +268,36 @@ namespace Tock
             saver.Stop(); saver.Start();
             if (notify) Changed?.Invoke();
         }
+        /// 타이머 상태처럼 화면 갱신과 무관한 값
+        public string Raw(string k) => d.TryGetValue(k, out var v) ? v : null;
+        public void SetRaw(string k, string v) => Set(k, v, false);
+        public static int[] Ints(string s) => (s ?? "").Split(',').Select(x => int.TryParse(x, out var v) ? v : -1).Where(v => v > 0 && v <= TimerEngine.Max).Distinct().ToArray();
+        int[] L(string k, params int[] def) => d.TryGetValue(k, out var v) ? Ints(v) : def;
+        void SetL(string k, int[] v) => Set(k, string.Join(",", v));
         string S(string k, string def) => d.TryGetValue(k, out var v) ? v : def;
         bool B(string k, bool def) => d.TryGetValue(k, out var v) ? v == "1" : def;
         double N(string k, double def, double lo, double hi) =>
             d.TryGetValue(k, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && !double.IsNaN(x) ? U.Clamp(x, lo, hi) : def;
         void SetB(string k, bool v) => Set(k, v ? "1" : "0");
         void SetN(string k, double v) => Set(k, v.ToString("R", CultureInfo.InvariantCulture));
+
+        public const double DefaultSpacing = -.1, DefaultGhost = .5;
+
+        // 타이머·스톱워치
+        public Mode Mode { get => Enum.TryParse(S("mode", "Clock"), out Mode m) && Enum.IsDefined(typeof(Mode), m) ? m : Mode.Clock; set => Set("mode", value.ToString()); }
+        public bool TimerMillis { get => B("timerMillis", false); set => SetB("timerMillis", value); }
+        /// 끝나기 전 알림 (초)
+        public int[] PreAlerts { get => L("preAlerts", 60); set => SetL("preAlerts", value); }
+        public string TimerSound { get => Sounds.All.Any(x => x.id == S("timerSound", "")) ? S("timerSound", "") : "chime"; set => Set("timerSound", value); }
+        public bool SoundRepeat { get => B("soundRepeat", true); set => SetB("soundRepeat", value); }
+        public bool TimerNotify { get => B("timerNotify", true); set => SetB("timerNotify", value); }
+        public bool TimerFlash { get => B("timerFlash", true); set => SetB("timerFlash", value); }
+        public bool TimerOvertime { get => B("timerOvertime", true); set => SetB("timerOvertime", value); }
+        public int[] Presets { get => L("presets", 60, 180, 300, 600, 900, 1500, 1800, 3600); set => SetL("presets", value); }
+        public int[] Recents { get => L("recentDurations"); set => SetL("recentDurations", value); }
+        public bool StopwatchCentis { get => B("stopwatchCentis", true); set => SetB("stopwatchCentis", value); }
+        public bool LapsVisible { get => B("lapsVisible", true); set => SetB("lapsVisible", value); }
+        public bool TrayRemaining { get => B("trayRemaining", true); set => SetB("trayRemaining", value); }
 
         public bool ClockVisible { get => B("clockVisible", true); set => SetB("clockVisible", value); }
         public bool Seconds { get => B("seconds", true); set => SetB("seconds", value); }
@@ -289,8 +324,8 @@ namespace Tock
         public bool ShowsDateRow => ShowDate || Zone != null;
         public double FontSize { get => N("fontSize", 40, 16, 1000); set => SetN("fontSize", value); }
         public double Opacity { get => N("opacity", .94, .2, 1); set => SetN("opacity", U.Clamp(value, .2, 1)); }
-        public double LetterSpacing { get => N("letterSpacing", 0, -.2, .5); set => SetN("letterSpacing", value); }
-        public double GhostScale { get => N("ghostScale", 1, 0, 3); set => SetN("ghostScale", value); }
+        public double LetterSpacing { get => N("letterSpacing", DefaultSpacing, -.2, .5); set => SetN("letterSpacing", value); }
+        public double GhostScale { get => N("ghostScale", DefaultGhost, 0, 3); set => SetN("ghostScale", value); }
         public double GlowStrength { get => N("glowStrength", 1, 0, 2); set => SetN("glowStrength", value); }
         public double FullscreenScale { get => N("fullscreenScale", .8, .2, 1); set => SetN("fullscreenScale", value); }
         public (int x, int y)? Position
@@ -308,6 +343,18 @@ namespace Tock
         public string[] AmPm = new string[0];
         public bool IsPm, ColonOn;
         public double DayFraction;
+
+        // 그리기에 쓰는 값 (시계·타이머·스톱워치 공통)
+        public Mode Mode;
+        public string Main;                  // 큰 숫자: "14:27", "04:37", "1:24:37"
+        public string Day;                   // 1일 이상일 때 일 수 (큰 숫자 앞, 작은 d)
+        public string Small;                 // 작은 숫자: 초·밀리초·1/100초
+        public string LabelIcon, ExtraIcon, Extra;   // 아래 줄 앞 아이콘, 뒤에 붙는 아이콘 + 글자
+        public double Bar = 1;               // 타이머 남은 비율
+        public double[] Marks = new double[0];   // 미리 알림 눈금
+        public double Dim = 1;               // 숫자 밝기 (일시정지·초과)
+        public bool Flash, Pulse;
+        public Lang RowLang;                 // 아래 줄 글자의 언어
 
         public static readonly (string id, string label, string pattern)[] Styles =
         {
@@ -338,6 +385,76 @@ namespace Tock
             if (p.Zone != null) parts.Add(p.Zone.Code);
             if (p.ShowDate) parts.Add(FormatDate(t, p.DateStyle, p.DateAppLang, p.ShowWeekday, p.Digital));
             DateText = string.Join("  ", parts);
+            Mode = p.Mode; Main = Hour + ":" + Minute; Small = p.Seconds ? Second : null;
+            RowLang = Mode == Mode.Clock ? p.DateAppLang : p.UiLang;
+
+            var eng = TimerEngine.I;
+            if (Mode == Mode.Clock)
+            {
+                // 시계로 돌아와도 재던 시간은 아래 줄 뒤에 작게
+                if (eng.TimerActive) { ExtraIcon = "timer"; var left = eng.Remaining(); Extra = (left < 0 ? "-" : "") + TimeFormat.Text(Math.Abs(left), 0, left >= 0); }
+                else if (eng.SwActive) { ExtraIcon = "stopwatch"; Extra = TimeFormat.Text(eng.Elapsed()); }
+                return;
+            }
+            AmPm = new string[0]; ColonOn = true;
+            var still = !Motion;
+            var blink = !still && Clk.Now() % 1 < .5;
+            if (Mode == Mode.Timer) ForTimer(eng, p, blink, still); else ForStopwatch(eng, p, blink, still);
+        }
+
+        /// 윈도우의 "애니메이션 효과"를 끄면 깜빡이지 않음
+        public static bool Motion => System.Windows.SystemParameters.ClientAreaAnimation;
+
+        static string Label(string key, Prefs p) => Segment(L10n.Get(key), p);
+        static string Segment(string s, Prefs p) => p.Digital ? Upper(s, p.UiLang) : s;
+
+        void ForTimer(TimerEngine eng, Prefs p, bool blink, bool still)
+        {
+            var left = eng.Remaining();
+            var (d, main, small) = TimeFormat.Parts(Math.Abs(left), p.TimerMillis ? 3 : 0, left >= 0);
+            Main = (left < 0 ? "-" : "") + main; Day = d; Small = small; LabelIcon = "timer";
+            switch (eng.Phase)
+            {
+                case Phase.Idle: DateText = Label("타이머", p); break;
+                case Phase.Running:
+                    if (eng.PreAlert > 0) { Pulse = true; LabelIcon = "alarm"; DateText = Segment(TimeFormat.Left(eng.PreAlert), p); }
+                    else DateText = Label("종료", p) + " " + EndText(Clk.Now() + left, p);
+                    break;
+                case Phase.Paused: LabelIcon = "pause_fill"; DateText = Label("일시정지", p); Dim = blink || still ? 1 : .35; break;
+                case Phase.Finished:
+                    LabelIcon = "bell_fill";
+                    if (-left < 60 || !p.TimerOvertime)
+                    {
+                        Main = "00:00"; Day = null; Small = p.TimerMillis ? "000" : null;
+                        DateText = Label("시간 끝", p); Flash = p.TimerFlash && blink;
+                    }
+                    else { DateText = Label("초과", p); Dim = .6; }
+                    break;
+            }
+            Bar = U.Clamp(left / eng.Duration, 0, 1);
+            Marks = p.PreAlerts.Where(x => x < eng.Duration).Select(x => x / eng.Duration).ToArray();
+        }
+
+        void ForStopwatch(TimerEngine eng, Prefs p, bool blink, bool still)
+        {
+            var t = eng.Elapsed(); var f = p.StopwatchCentis ? 2 : 0;
+            (Day, Main, Small) = TimeFormat.Parts(t, f, false);
+            LabelIcon = "stopwatch";
+            if (!eng.SwActive) DateText = Label("스톱워치", p);
+            else if (!eng.SwRunning) { LabelIcon = "pause_fill"; DateText = Label("일시정지", p); Dim = blink || still ? 1 : .35; }
+            else { DateText = "LAP " + (eng.Laps.Count + 1); Extra = TimeFormat.Text(t - (eng.Laps.Count > 0 ? eng.Laps[eng.Laps.Count - 1] : 0), f); }
+        }
+
+        public static string AmPmText(DateTime t, Prefs p) => p.LocalAmPm ? t.Hour >= 12 ? p.UiLang.Pm : p.UiLang.Am : t.Hour >= 12 ? "PM" : "AM";
+
+        /// 끝나는 시각: 12시간제면 2:32PM
+        static string EndText(double at, Prefs p)
+        {
+            var u = Clk.Utc(at);
+            var e = TimeZoneInfo.ConvertTimeFromUtc(u, p.Zone?.Info ?? TimeZoneInfo.Local);
+            var inv = CultureInfo.InvariantCulture;
+            if (!p.H12) return e.ToString("HH:mm", inv);
+            return (e.Hour % 12 == 0 ? 12 : e.Hour % 12) + ":" + e.Minute.ToString("00", inv) + AmPmText(e, p);
         }
 
         public static string FormatDate(DateTime t, string style, Lang l, bool weekday, bool digital)
@@ -346,8 +463,11 @@ namespace Tock
             var pat = num == null ? (weekday ? l.DayPattern : l.DateOnly)
                 : !weekday ? num : l.WeekdayAfter ? num + " (ddd)" : "ddd " + num;
             var s2 = t.ToString(pat.Length == 1 ? "%" + pat : pat, l.Info);
-            if (!digital) return s2;
-            s2 = s2.Replace(",", "");
+            return digital ? Upper(s2.Replace(",", ""), l) : s2;
+        }
+
+        static string Upper(string s2, Lang l)
+        {
             if (l.IsLatin)   // 세그먼트에는 악센트가 없음 (DÉC. → DEC.)
                 s2 = new string(s2.Normalize(NormalizationForm.FormD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray());
             return s2.ToUpper(l.Info);

@@ -35,7 +35,8 @@ try! (names.joined(separator: "\n") + "\n").write(toFile: "windows/Data/countrie
 let url = URL(fileURLWithPath: "Resources/Fonts/Framework7Icons-Regular.ttf") as CFURL
 let font = CTFontCreateWithFontDescriptor((CTFontManagerCreateFontDescriptorsFromURL(url) as! [CTFontDescriptor])[0], 56, nil)
 var icons: [String] = []
-for name in ["stopwatch", "stopwatch_fill", "pin", "pin_fill", "gear_alt", "xmark", "minus", "plus", "globe", "paintbrush", "keyboard", "info_circle"] {
+for name in ["stopwatch", "stopwatch_fill", "pin", "pin_fill", "gear_alt", "xmark", "minus", "plus", "globe", "paintbrush", "keyboard", "info_circle",
+             "clock", "timer", "alarm", "bell", "bell_fill", "play_fill", "pause_fill", "flag_fill", "arrow_counterclockwise", "slider_horizontal_3", "chevron_down"] {
     let p = CTFontCreatePathForGlyph(font, CTFontGetGlyphWithName(font, name as CFString), nil)!
     let bb = p.boundingBoxOfPath
     func f(_ q: CGPoint) -> String { String(format: "%.2f,%.2f", q.x - bb.midX, bb.midY - q.y) }

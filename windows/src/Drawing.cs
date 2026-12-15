@@ -123,6 +123,7 @@ namespace Tock
         {
             ['0'] = "abcdef", ['1'] = "bc", ['2'] = "abged", ['3'] = "abgcd", ['4'] = "fgbc", ['5'] = "afgcd",
             ['6'] = "afgedc", ['7'] = "abc", ['8'] = "abcdefg", ['9'] = "abcdfg", [' '] = "",
+            ['-'] = "g", ['d'] = "bcdeg",   // 초과 시간(−), 일 단위(d)
         };
 
         public static double Width(string s, double h, double track = 0)
@@ -219,12 +220,12 @@ namespace Tock
         public const double T = .10, W = .60, Sp = .24, Space = .40;
         static readonly Dictionary<char, string> map = new Dictionary<char, string>
         {
-            ['0'] = "abcdefkl", ['1'] = "bck", ['2'] = "abghed", ['3'] = "abhcd", ['4'] = "fghbc", ['5'] = "afghcd", ['6'] = "afedcgh",
+            ['0'] = "abcdefkl", ['1'] = "bck", ['2'] = "abghed", ['3'] = "abghcd", ['4'] = "fghbc", ['5'] = "afghcd", ['6'] = "afedcgh",
             ['7'] = "abc", ['8'] = "abcdefgh", ['9'] = "abcdfgh", ['A'] = "abcefgh", ['B'] = "abcdhjm", ['C'] = "adef", ['D'] = "abcdjm",
             ['E'] = "adefg", ['F'] = "aefg", ['G'] = "acdefh", ['H'] = "bcefgh", ['I'] = "adjm", ['J'] = "bcde", ['K'] = "efgkn",
             ['L'] = "def", ['M'] = "bcefik", ['N'] = "bcefin", ['O'] = "abcdef", ['P'] = "abefgh", ['Q'] = "abcdefn", ['R'] = "abefghn",
             ['S'] = "acdfgh", ['T'] = "ajm", ['U'] = "bcdef", ['V'] = "efkl", ['W'] = "bcefln", ['X'] = "ikln", ['Y'] = "ikm", ['Z'] = "adkl",
-            ['-'] = "gh", ['/'] = "kl", ['.'] = "", [','] = "",
+            ['-'] = "gh", ['/'] = "kl", ['.'] = "", [','] = "", [':'] = "",
         };
 
         static IEnumerable<string> Runs(string s)
@@ -267,6 +268,7 @@ namespace Tock
             foreach (var r in Runs(s))
             {
                 if (r == ".") { x += h * .16; last = h * .04; }
+                else if (r == ":") { x += h * .24; last = h * .04; }
                 else if (r == " ") { x += h * Space; last = 0; }
                 else if (IsSeg(r)) { x += h * (W + Sp); last = h * Sp; }
                 else { x += Fallback(r, h, l, out _).Width + h * .12; last = h * .12; }
@@ -303,6 +305,15 @@ namespace Tock
                         var p = P(new Point(h * .02, h - tt * .55));
                         cl.BeginFigure(p, false, false); cl.LineTo(new Point(p.X + .01, p.Y), true, false);
                         cx += h * .16;
+                    }
+                    else if (r == ":")
+                    {
+                        foreach (var fy in new[] { .3, .75 })
+                        {
+                            var p = P(new Point(h * .04, h * fy));
+                            cl.BeginFigure(p, false, false); cl.LineTo(new Point(p.X + .01, p.Y), true, false);
+                        }
+                        cx += h * .24;
                     }
                     else if (r == " ") cx += h * Space;
                     else if (IsSeg(r))
@@ -349,7 +360,9 @@ namespace Tock
 
     sealed class ClockLayout
     {
-        public double Fs, H, Hs, Px, Py, AmPmW, HmW, SecW, DateH, DateW, DateSegH, ProgH, Width, Height, Radius;
+        public double Fs, H, Hs, Px, Py, AmPmW, DayW, HmW, SecW, DateH, DateW, DateSegH, ProgH, Width, Height, Radius;
+        public double RowH, IconW, ExtraX;   // 아래 줄: 글자 높이, 앞 아이콘 칸, 뒤(아이콘+글자) 시작 위치
+        public bool Row, Bar;
 
         public ClockLayout(Prefs p, ClockTime t, double fontSize)
         {
@@ -357,38 +370,42 @@ namespace Tock
             H = p.Digital ? Fs * .85 : Fs * .78;
             Hs = H * (p.Digital ? .5 : .55);
             Px = Math.Max(H * .42, 12); Py = Math.Max(H * .36, 8);
-            var hm = t.Hour + ":" + t.Minute;
             if (p.Digital)
             {
-                HmW = Seg.Width(hm, H, p.LetterSpacing);
-                SecW = p.Seconds ? Seg.Width(t.Second, Hs, p.LetterSpacing) : 0;
+                HmW = Seg.Width(t.Main, H, p.LetterSpacing);
+                SecW = t.Small != null ? Seg.Width(t.Small, Hs, p.LetterSpacing) : 0;
             }
             else
             {
-                HmW = Glyphs.Digits(hm, H, FontWeights.SemiBold, p.LetterSpacing * H * .6, 0, 0, null);
-                SecW = p.Seconds ? Glyphs.Digits(t.Second, Hs, FontWeights.Medium, p.LetterSpacing * Hs * .6, 0, 0, null) : 0;
+                HmW = Glyphs.Digits(t.Main, H, FontWeights.SemiBold, p.LetterSpacing * H * .6, 0, 0, null);
+                SecW = t.Small != null ? Glyphs.Digits(t.Small, Hs, FontWeights.Medium, p.LetterSpacing * Hs * .6, 0, 0, null) : 0;
             }
+            if (t.Day != null) DayW = DayNum(p, t.Day) + H * .10 + (p.Digital ? Seg.Width("d", Hs * .8) : Glyphs.Make("d", Glyphs.SizeForCap(Hs * .8), FontWeights.Medium, Lang.Find("en")).Width) + H * .34;
             if (t.AmPm.Length > 0) AmPmW = AmPmLabels.Make(t.AmPm, Math.Max(H * .30, 10) * (p.Digital ? 1 : 1.1), p.UiLang).width + H * .22;
-            if (p.ShowsDateRow)
+            Row = t.Mode != Mode.Clock || p.ShowsDateRow || t.Extra != null;
+            if (Row)
             {
                 if (p.Digital)
                 {
-                    DateSegH = Math.Max(Fs * .24, 8);
+                    RowH = DateSegH = Math.Max(Fs * .24, 8);
                     var gap = Math.Max(Fs * .16, 6);
-                    DateH = DateSegH + Math.Max(gap, Seg14.Overhang(t.DateText, DateSegH, p.DateAppLang) + gap * .6);
-                    DateW = Seg14.Width(t.DateText, DateSegH, p.DateAppLang);
+                    DateH = DateSegH + Math.Max(gap, Seg14.Overhang(t.DateText, DateSegH, t.RowLang) + gap * .6);
                 }
-                else
-                {
-                    DateH = Fs * .34 + 8;
-                    DateW = Glyphs.Make(t.DateText, Math.Round(Fs * .3), FontWeights.Medium, p.DateAppLang).Width;
-                }
+                else { RowH = Math.Round(Fs * .3) * .72; DateH = Fs * .34 + 8; }
+                double W(string s) => string.IsNullOrEmpty(s) ? 0 : p.Digital ? Seg14.Width(s, DateSegH, t.RowLang) : Glyphs.Make(s, Math.Round(Fs * .3), FontWeights.Medium, t.RowLang).Width;
+                IconW = t.LabelIcon != null ? RowH * 1.9 : 0;
+                var label = W(t.DateText);
+                ExtraX = IconW + label + (label > 0 ? RowH * 1.2 : 0);
+                DateW = t.Extra != null ? ExtraX + (t.ExtraIcon != null ? RowH * 1.7 : 0) + W(t.Extra) : IconW + label;
             }
-            ProgH = p.Progress ? H * .32 + Math.Max(H * .30, 11) : 0;
-            Width = Math.Ceiling(Math.Max(Px * 2 + AmPmW + HmW + (p.Seconds ? H * .22 + SecW : 0), Px * 2 + DateW));
+            Bar = t.Mode == Mode.Timer || t.Mode == Mode.Clock && p.Progress;
+            if (Bar) ProgH = t.Mode == Mode.Timer ? H * .2 + Math.Max(H * .12, 4) + H * .06 : H * .32 + Math.Max(H * .30, 11);
+            Width = Math.Ceiling(Math.Max(Px * 2 + AmPmW + DayW + HmW + (t.Small != null ? H * .22 + SecW : 0), Px * 2 + DateW));
             Height = Math.Ceiling(Py * 2 + H + DateH + ProgH);
             Radius = Math.Max(.28 * H, 8);
         }
+
+        public double DayNum(Prefs p, string day) => p.Digital ? Seg.Width(day, H, p.LetterSpacing) : Glyphs.Digits(day, H, FontWeights.SemiBold, 0, 0, 0, null);
     }
 
     // ---- 그리기 ----
@@ -446,7 +463,7 @@ namespace Tock
         readonly Layer back = new Layer(), main = new Layer();
         readonly Grid glows = new Grid { IsHitTestVisible = false };
         readonly GlowLayer ambient = new GlowLayer();
-        readonly GlowLayer[] wide = { new GlowLayer(), new GlowLayer(), new GlowLayer(), new GlowLayer() }, near = { new GlowLayer(), new GlowLayer(), new GlowLayer(), new GlowLayer() };
+        readonly GlowLayer[] wide = Enumerable.Range(0, 6).Select(_ => new GlowLayer()).ToArray(), near = Enumerable.Range(0, 6).Select(_ => new GlowLayer()).ToArray();
         string dateKey; GeometryGroup dateLit, dateOffCached;
         public bool Chrome = true, Active;
         public double BackgroundOpacity = 1;
@@ -481,8 +498,8 @@ namespace Tock
                 }
             };
 
-            GeometryGroup fg = Group(), fgOff = Group(), sec = Group(), secOff = Group(), amOff = Group(), amPlain = Group(),
-                date = Group(), dateOff = Group(), prog = Group(), progOff = Group(), progGhost = Group(), colonDim = Group(), colon = Group();
+            GeometryGroup fg = Group(), fgOff = Group(), sec = Group(), secOff = Group(), amOff = Group(), amPlain = Group(), unit = Group(),
+                date = Group(), dateOff = Group(), extra = Group(), extraOff = Group(), prog = Group(), progOff = Group(), progGhost = Group(), progText = Group(), marks = Group(), colonDim = Group(), colon = Group();
             double x = L.Px, y = L.Py;
 
             if (t.AmPm.Length > 0)
@@ -496,39 +513,85 @@ namespace Tock
                 x += L.AmPmW;
             }
 
-            var hm = t.Hour + ":" + t.Minute;
+            var lit = new Rect(x, y, L.DayW + L.HmW + (t.Small != null ? L.H * .22 + L.SecW : 0), L.H);
+            // 일 (큰 숫자 + 작은 d)
+            if (t.Day != null)
+            {
+                double ux = x + L.DayNum(p, t.Day) + L.H * .10, uh = L.Hs * .8;
+                if (p.Digital)
+                {
+                    Seg.Paths(t.Day, x, y, L.H, fg, fgOff, true, p.LetterSpacing);
+                    Seg.Paths("d", ux, y + L.H - uh, uh, unit, Group());
+                }
+                else
+                {
+                    Glyphs.Digits(t.Day, L.H, FontWeights.SemiBold, 0, x, y + L.H, fg);
+                    unit.Children.Add(Glyphs.Moved(Glyphs.Make("d", Glyphs.SizeForCap(uh), FontWeights.Medium, Lang.Find("en")).Geo, ux, y + L.H));
+                }
+                x += L.DayW;
+            }
+
             var sx = x + L.HmW + L.H * .22;
-            var lit = new Rect(x, y, L.HmW + (p.Seconds ? L.H * .22 + L.SecW : 0), L.H);
             if (p.Digital)
             {
-                Seg.Paths(hm, x, y, L.H, fg, fgOff, t.ColonOn, p.LetterSpacing, colon);
-                if (p.Seconds) Seg.Paths(t.Second, sx, y + L.H - L.Hs, L.Hs, sec, secOff, true, p.LetterSpacing);
+                Seg.Paths(t.Main, x, y, L.H, fg, fgOff, t.ColonOn, p.LetterSpacing, colon);
+                if (t.Small != null) Seg.Paths(t.Small, sx, y + L.H - L.Hs, L.Hs, sec, secOff, true, p.LetterSpacing);
             }
             else
             {
-                double b = y + L.H, k = p.LetterSpacing * L.H * .6;
-                var hw = Glyphs.Digits(t.Hour, L.H, FontWeights.SemiBold, k, x, b, fg) + k;
-                var cw = Glyphs.Digits(":", L.H, FontWeights.SemiBold, k, x + hw, b, t.ColonOn ? colon : colonDim) + k;
-                Glyphs.Digits(t.Minute, L.H, FontWeights.SemiBold, k, x + hw + cw, b, fg);
-                if (p.Seconds) Glyphs.Digits(t.Second, L.Hs, FontWeights.Medium, p.LetterSpacing * L.Hs * .6, sx, b, sec);
+                double b = y + L.H, k = p.LetterSpacing * L.H * .6, cx = x;
+                var parts = t.Main.Split(':');
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    if (i > 0) cx += Glyphs.Digits(":", L.H, FontWeights.SemiBold, k, cx, b, t.ColonOn ? colon : colonDim) + k;
+                    cx += Glyphs.Digits(parts[i], L.H, FontWeights.SemiBold, k, cx, b, fg) + k;
+                }
+                if (t.Small != null) Glyphs.Digits(t.Small, L.Hs, FontWeights.Medium, p.LetterSpacing * L.Hs * .6, sx, b, sec);
             }
 
             var by = y + L.H;
-            if (p.ShowsDateRow)
+            if (L.Row)
             {
-                var dk = string.Join("|", t.DateText, p.Digital, p.DateAppLang.Id, L.Fs, by, L.DateH);
+                var top = p.Digital ? by + L.DateH - L.RowH : by + L.Fs * .34 + 4 - L.RowH;
+                void Icon(string name, double x0, GeometryGroup into)
+                {
+                    var g = Icons.Get(name).Clone(); var k = L.RowH * 1.35 / 56;
+                    g.Transform = new MatrixTransform(k, 0, 0, k, x0 + L.RowH * .65, top + L.RowH / 2);
+                    into.Children.Add(g);
+                }
+                void Text(string s, double x0, GeometryGroup on, GeometryGroup off)
+                {
+                    if (string.IsNullOrEmpty(s)) return;
+                    if (p.Digital) Seg14.Paths(s, x0, top, L.RowH, t.RowLang, on, off, on);
+                    else on.Children.Add(Glyphs.Moved(Glyphs.Make(s, Math.Round(L.Fs * .3), FontWeights.Medium, t.RowLang).Geo, x0, top + L.RowH));
+                }
+                var dk = string.Join("|", t.DateText, t.LabelIcon, p.Digital, t.RowLang.Id, L.Fs, by, L.DateH);
                 if (dk == dateKey) { date = dateLit; dateOff = dateOffCached; }
-                else if (p.Digital) Seg14.Paths(t.DateText, L.Px, by + L.DateH - L.DateSegH, L.DateSegH, p.DateAppLang, date, dateOff, date);
-                else date.Children.Add(Glyphs.Moved(Glyphs.Make(t.DateText, Math.Round(L.Fs * .3), FontWeights.Medium, p.DateAppLang).Geo, L.Px, by + L.Fs * .34 + 4));
+                else
+                {
+                    if (t.LabelIcon != null) Icon(t.LabelIcon, L.Px, date);
+                    Text(t.DateText, L.Px + L.IconW, date, dateOff);
+                }
                 dateKey = dk; dateLit = date; dateOffCached = dateOff;
+                if (t.Extra != null)
+                {
+                    var ex = L.Px + L.ExtraX;
+                    if (t.ExtraIcon != null) { Icon(t.ExtraIcon, ex, extra); ex += L.RowH * 1.7; }
+                    Text(t.Extra, ex, extra, extraOff);
+                }
                 by += L.DateH;
             }
-            if (p.Progress) Progress(p, t, L, by, prog, progOff, progGhost, sec);
+            if (L.Bar)
+            {
+                if (t.Mode == Mode.Timer) TimerBar(p, t, L, by + L.H * .2, prog, progOff, marks);
+                else Progress(p, t, L, by, prog, progOff, progGhost, progText);
+            }
 
             var dateColor = th.Glow && p.Digital ? th.Fg : th.Date;
             var dateOpacity = th.Glow && p.Digital ? .85 : 1;
-            Brush bFg = th.Fg.Brush(), bSec = th.Sec.Brush();
-            foreach (var g in new[] { fg, fgOff, sec, secOff, amOff, amPlain, date, dateOff, prog, progOff, progGhost, colonDim, colon }) if (!g.IsFrozen) g.Freeze();
+            var extraColor = t.Mode == Mode.Clock ? th.Fg : th.Sec;
+            Brush bFg = th.Fg.Alpha(t.Dim).Brush(), bSec = th.Sec.Alpha(t.Dim).Brush(), full = th.Fg.Brush();
+            foreach (var g in new[] { fg, fgOff, sec, secOff, amOff, amPlain, unit, date, dateOff, extra, extraOff, prog, progOff, progGhost, progText, marks, colonDim, colon }) if (!g.IsFrozen) g.Freeze();
 
             main.Draw = dc =>
             {
@@ -536,20 +599,34 @@ namespace Tock
                 dc.DrawGeometry(th.Fg.Alpha(th.Ghost).Brush(), null, fgOff);
                 dc.DrawGeometry(th.Sec.Alpha(th.Ghost).Brush(), null, secOff);
                 dc.DrawGeometry(dateColor.Alpha(th.Ghost * .8).Brush(), null, dateOff);
+                dc.DrawGeometry(extraColor.Alpha(th.Ghost * .8).Brush(), null, extraOff);
                 dc.DrawGeometry(th.Fg.Alpha(p.Digital ? th.Ghost * 1.4 : .14).Brush(), null, progOff);
                 dc.DrawGeometry(th.Fg.Alpha(th.Ghost).Brush(), null, progGhost);
                 dc.DrawGeometry(th.Fg.Alpha(.2).Brush(), null, colonDim);
                 dc.DrawGeometry(bSec, null, amPlain);
                 dc.DrawGeometry(bFg, null, fg);
                 dc.DrawGeometry(bFg, null, colon);
+                dc.DrawGeometry(bSec, null, unit);
                 dc.DrawGeometry(bSec, null, sec);
                 dc.DrawGeometry(dateColor.Alpha(dateOpacity).Brush(), null, date);
-                dc.DrawGeometry(bFg, null, prog);
+                dc.DrawGeometry(extraColor.Brush(), null, extra);
+                dc.DrawGeometry(full, null, prog);
+                dc.DrawGeometry(th.Sec.Brush(), null, progText);
+                dc.DrawGeometry(th.Date.Brush(), null, marks);
+                // 끝남: 판 전체 깜빡임 · 미리 알림: 테두리
+                void Ring(Brush fill, double a, double w, double inset)
+                {
+                    var r = rect; r.Inflate(-inset, -inset);
+                    if (fill != null) dc.DrawRoundedRectangle(fill, null, rect, L.Radius, L.Radius);
+                    dc.DrawRoundedRectangle(null, new Pen(th.Fg.Alpha(a).Brush(), w), r, L.Radius - inset, L.Radius - inset);
+                }
+                if (t.Flash) Ring(th.Fg.Alpha(.22).Brush(), .8, 3, 1.5);
+                else if (t.Pulse) Ring(null, .6, 2, 1);
             };
 
             glows.Clip = Chrome ? new RectangleGeometry(rect, L.Radius, L.Radius) : null;
             // 빛은 부분별로 나눠, 초가 바뀌면 초만, 콜론이 깜빡이면 콜론만 다시 흐리게 계산한다
-            var look = string.Join("|", neon, p.ThemeName, p.Digital, p.LetterSpacing, p.ShowsDateRow, p.Progress, L.Width, L.Height, L.AmPmW, L.Fs);
+            var look = string.Join("|", neon, p.ThemeName, p.Digital, p.LetterSpacing, t.Mode, L.Row, L.Bar, L.Width, L.Height, L.AmPmW, L.DayW, L.HmW, L.Fs);
             void Glow(int i, string key, double sigma, double wideA, double nearA, params (Geometry g, Color c)[] parts)
             {
                 var area = Rect.Empty;
@@ -558,14 +635,39 @@ namespace Tock
                 wide[i].Set(look + "|" + key, area, sigma * (2.5 + 1.5 * neon), neon > 0 ? Paint(wideA) : null);
                 near[i].Set(look + "|" + key, area, sigma * (.7 + .3 * neon), neon > 0 ? Paint(nearA) : null);
             }
-            double ra = Math.Max(L.H * .09, 1.5), rb = Math.Max(L.Hs * .09, 1.5), wa = Math.Min(.95, .45 * neon), na = Math.Min(.9, .6 * neon);
-            ambient.Set(look, lit, L.H * .75, neon > 0 ? dc => dc.DrawRoundedRectangle(th.Fg.Alpha(Math.Min(.35, .11 * neon)).Brush(), null, lit, L.H * .3, L.H * .3) : (Action<DrawingContext>)null);
-            Glow(0, hm + string.Join("/", t.AmPm) + t.IsPm, ra, wa, na, (fg, th.Fg));
-            Glow(1, t.ColonOn ? "on" : "off", ra, wa, na, (colon, th.Fg));
-            Glow(2, p.Seconds ? t.Second : "", rb, wa, na, (sec, th.Sec));
-            Glow(3, t.DateText + dateKey + (p.Progress ? Math.Round(t.DayFraction * 1000).ToString() : ""), rb, wa, na, (p.Digital ? date : Geometry.Empty, dateColor), (prog, th.Fg));
+            double ra = Math.Max(L.H * .09, 1.5), rb = Math.Max(L.Hs * .09, 1.5), wa = Math.Min(.95, .45 * neon), na = Math.Min(.9, .6 * neon), dim = t.Dim;
+            ambient.Set(look + dim, lit, L.H * .75, neon > 0 ? dc => dc.DrawRoundedRectangle(th.Fg.Alpha(Math.Min(.35, .11 * neon) * dim).Brush(), null, lit, L.H * .3, L.H * .3) : (Action<DrawingContext>)null);
+            Glow(0, t.Day + "/" + t.Main + string.Join("/", t.AmPm) + t.IsPm + dim, ra, wa * dim, na * dim, (fg, th.Fg), (unit, th.Sec));
+            Glow(1, (t.ColonOn ? "on" : "off") + dim, ra, wa * dim, na * dim, (colon, th.Fg));
+            Glow(2, t.Small + "/" + dim, rb, wa * dim, na * dim, (sec, th.Sec));
+            Glow(3, dateKey, rb, wa, na, (p.Digital ? date : Geometry.Empty, dateColor));
+            Glow(4, t.Extra, rb, wa, na, (p.Digital ? extra : Geometry.Empty, extraColor));
+            Glow(5, !L.Bar ? "" : t.Mode == Mode.Timer ? Math.Round(t.Bar * 500).ToString() : Math.Round(t.DayFraction * 1000).ToString(), rb, wa, na, (p.Digital ? prog : Geometry.Empty, th.Fg));
 
             back.InvalidateVisual(); main.InvalidateVisual();
+        }
+
+        /// 타이머 막대: 20칸(디지털) 또는 얇은 바. 남은 만큼 켜지고 미리 알림 시점에 눈금
+        static void TimerBar(Prefs p, ClockTime t, ClockLayout L, double y, GeometryGroup on, GeometryGroup off, GeometryGroup marks)
+        {
+            double x = L.Px, w = L.Width - L.Px * 2, ch = Math.Max(L.H * .12, 4);
+            void Box(GeometryGroup g, double bx, double by, double bw, double bh, double r) { if (bw > 0) g.Children.Add(new RectangleGeometry(new Rect(bx, by, bw, bh), r, r)); }
+            if (p.Digital)
+            {
+                const int n = 20;
+                double g = Math.Max(1.5, w * .008), cw = (w - g * (n - 1)) / n;
+                for (int i = 0; i < n; i++)
+                {
+                    Box(off, x + i * (cw + g), y, cw, ch, .6);
+                    Box(on, x + i * (cw + g), y, cw * U.Clamp(t.Bar * n - i, 0, 1), ch, .6);
+                }
+            }
+            else
+            {
+                var bh = Math.Max(L.H * .09, 3);
+                Box(off, x, y + (ch - bh) / 2, w, bh, bh / 2); Box(on, x, y + (ch - bh) / 2, w * t.Bar, bh, bh / 2);
+            }
+            foreach (var m in t.Marks) Box(marks, x + w * m - .75, y - ch * .6, 1.5, ch * 2.2, .75);
         }
 
         /// 이미 옮긴 도형을 한 번 더 옮길 수 있게 묶음

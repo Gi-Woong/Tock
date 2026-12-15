@@ -29,6 +29,44 @@ namespace Tock
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ToUnicodeEx(uint vk, uint scan, byte[] state, StringBuilder buf, int size, uint flags, IntPtr layout);
+        [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
+
+        /// 지금 자판에서 AltGr+키가 글자를 내는지 (독일어 자판의 AltGr+E = € 같은 것)
+        public static bool AltGrTypes(char k)
+        {
+            var st = new byte[256];
+            foreach (var m in new[] { 0x11, 0x12, 0xA2, 0xA5 }) st[m] = 0x80;
+            var b = new StringBuilder(8);
+            var n = ToUnicodeEx(k, MapVirtualKey(k, 0), st, b, 8, 4, GetKeyboardLayout(0));   // 4: 자판 상태를 바꾸지 않음
+            return n < 0 || n > 0 && b.Length > 0 && !char.IsControl(b[0]);
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct NOTIFYICONDATA
+        {
+            public int cbSize; public IntPtr hWnd; public int uID, uFlags, uCallbackMessage; public IntPtr hIcon;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string szTip;
+            public int dwState, dwStateMask;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string szInfo;
+            public int uTimeoutOrVersion;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string szInfoTitle;
+            public int dwInfoFlags; public Guid guidItem; public IntPtr hBalloonIcon;
+        }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern bool Shell_NotifyIcon(int msg, ref NOTIFYICONDATA d);
+
+        /// 트레이 알림. NotifyIcon 에는 시스템 알림음을 끄는 방법이 없어 (타이머 소리와 겹침) 같은 아이콘에 직접 보낸다. 빈 글자면 알림을 치움
+        public static void Balloon(System.Windows.Forms.NotifyIcon icon, string title, string text)
+        {
+            const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var t = typeof(System.Windows.Forms.NotifyIcon);
+            var w = t.GetField("window", F)?.GetValue(icon) as System.Windows.Forms.NativeWindow;
+            if (w == null || !(t.GetField("id", F)?.GetValue(icon) is int id)) { if (text != "") icon.ShowBalloonTip(5000, title, text, System.Windows.Forms.ToolTipIcon.None); return; }
+            var d = new NOTIFYICONDATA { hWnd = w.Handle, uID = id, uFlags = 0x10, szInfoTitle = title, szInfo = text, dwInfoFlags = 0x10 };   // NIF_INFO, NIIF_NOSOUND
+            d.cbSize = Marshal.SizeOf(d);
+            Shell_NotifyIcon(1, ref d);
+        }
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
 
         public const uint NoSize = 1, NoMove = 2, NoZ = 4, NoActivate = 16;
@@ -60,5 +98,14 @@ namespace Tock
         public static bool Down(int vk) => GetAsyncKeyState(vk) < 0;
         /// 지금 눌려 있거나 지난 호출 이후 눌린 적이 있음 (폴링 사이의 짧은 클릭도 잡음)
         public static bool Clicked(int vk) => (GetAsyncKeyState(vk) & 0x8001) != 0;
+    }
+
+    /// 전역 단축키. 보통 Ctrl+Alt+키, 그 조합으로 글자를 입력하는 자판에서는 Shift 를 더해 입력을 막지 않는다
+    static class HotKeys
+    {
+        static readonly System.Collections.Generic.Dictionary<char, bool> shift = new System.Collections.Generic.Dictionary<char, bool>();
+        public static bool Shift(char k) => shift.TryGetValue(k, out var v) ? v : shift[k] = Native.AltGrTypes(k);
+        public static string Label(char k) => (Shift(k) ? "Ctrl+Alt+Shift+" : "Ctrl+Alt+") + k;
+        public static void Register(IntPtr h, int id, char k) => Native.RegisterHotKey(h, id, 1 | 2 | 0x4000 | (Shift(k) ? 4u : 0u), k);   // 누르고 있을 때 반복 안 함
     }
 }

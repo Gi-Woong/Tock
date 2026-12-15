@@ -31,6 +31,105 @@ namespace Tock
         }
     }
 
+    /// 설정·타이머 설정 창이 함께 쓰는 색과 컨트롤 모양
+    sealed class Skin
+    {
+        public readonly bool Dark;
+        public readonly Brush Bg, Card, Line, Text, Dim, Accent, Hover, Control;
+        public Skin(bool? forceDark = null)
+        {
+            Dark = forceDark ?? IsDark();
+            Bg = U.Hex(Dark ? 0x202020u : 0xF3F3F3).Brush(); Card = U.Hex(Dark ? 0x2B2B2Bu : 0xFFFFFF).Brush(); Line = U.Hex(Dark ? 0x3A3A3Au : 0xE5E5E5).Brush();
+            Text = U.Hex(Dark ? 0xFFFFFFu : 0x1B1B1B).Brush(); Dim = U.Hex(Dark ? 0xA8A8A8u : 0x636363).Brush(); Accent = U.Hex(Dark ? 0x4CA6FFu : 0x0067C0).Brush();
+            Hover = U.Hex(Dark ? 0x333333u : 0xE9E9E9).Brush(); Control = U.Hex(Dark ? 0x383838u : 0xFBFBFB).Brush();
+        }
+        static bool IsDark()
+        {
+            using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                return k?.GetValue("AppsUseLightTheme") is int v && v == 0;
+        }
+
+        // ---- 컨트롤 모양 ----
+
+        public ResourceDictionary Styles()
+        {
+            string C(Brush b) => ((SolidColorBrush)b).Color.ToString();
+            var x = @"<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
+<Style x:Key='Focus'><Setter Property='Control.Template'><Setter.Value><ControlTemplate><Border BorderBrush='#ACCENT' BorderThickness='2' CornerRadius='6' Margin='-3'/></ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Switch' TargetType='ToggleButton'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ToggleButton'>
+ <Border x:Name='b' Width='42' Height='22' CornerRadius='11' Background='Transparent' BorderBrush='#DIM' BorderThickness='1'><Ellipse x:Name='k' Width='12' Height='12' Fill='#DIM' HorizontalAlignment='Left' Margin='4,0'/></Border>
+ <ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='b' Property='Background' Value='#ACCENT'/><Setter TargetName='b' Property='BorderBrush' Value='#ACCENT'/><Setter TargetName='k' Property='HorizontalAlignment' Value='Right'/><Setter TargetName='k' Property='Fill' Value='#CARD'/></Trigger></ControlTemplate.Triggers>
+</ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Nav' TargetType='Button'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Margin' Value='0,0,0,3'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+ <Border x:Name='b' Background='{TemplateBinding Background}' CornerRadius='6' Padding='12,9,16,9'><ContentPresenter HorizontalAlignment='Left'/></Border>
+ <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#HOVER'/></Trigger></ControlTemplate.Triggers>
+</ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Card' TargetType='Button'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+ <Border Background='#CONTROL' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='2' CornerRadius='8' Padding='6'><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Plain' TargetType='Button'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+ <Border x:Name='b' Background='#CONTROL' BorderBrush='#LINE' BorderThickness='1' CornerRadius='5' Padding='14,6'><ContentPresenter HorizontalAlignment='Center'/></Border>
+ <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#HOVER'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='b' Property='Opacity' Value='0.45'/></Trigger></ControlTemplate.Triggers>
+</ControlTemplate></Setter.Value></Setter></Style>
+<Style TargetType='ComboBoxItem'><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBoxItem'>
+ <Border x:Name='b' Background='Transparent' CornerRadius='4' Padding='10,6' Margin='4,1'><ContentPresenter/></Border>
+ <ControlTemplate.Triggers><Trigger Property='IsHighlighted' Value='True'><Setter TargetName='b' Property='Background' Value='#HOVER'/></Trigger><Trigger Property='IsSelected' Value='True'><Setter Property='FontWeight' Value='SemiBold'/><Setter Property='Foreground' Value='#ACCENT'/></Trigger></ControlTemplate.Triggers>
+</ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Pick' TargetType='ComboBox'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBox'>
+ <Grid>
+  <ToggleButton Focusable='False' ClickMode='Press' IsChecked='{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}'><ToggleButton.Template><ControlTemplate TargetType='ToggleButton'>
+   <Border x:Name='b' Background='#CONTROL' BorderBrush='#LINE' BorderThickness='1' CornerRadius='5'><Path Data='M0,0 L4,4 L8,0' Stroke='#DIM' StrokeThickness='1.3' HorizontalAlignment='Right' VerticalAlignment='Center' Margin='0,1,11,0'/></Border>
+   <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#HOVER'/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton>
+  <ContentPresenter Content='{TemplateBinding SelectionBoxItem}' ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}' IsHitTestVisible='False' Margin='12,6,30,6' VerticalAlignment='Center'/>
+  <Popup x:Name='PART_Popup' AllowsTransparency='True' Placement='Bottom' VerticalOffset='3' IsOpen='{TemplateBinding IsDropDownOpen}'>
+   <Border Background='#CARD' BorderBrush='#LINE' BorderThickness='1' CornerRadius='7' Padding='0,4' MinWidth='{TemplateBinding ActualWidth}' MaxHeight='{TemplateBinding MaxDropDownHeight}'><ScrollViewer><ItemsPresenter KeyboardNavigation.DirectionalNavigation='Contained'/></ScrollViewer></Border></Popup>
+ </Grid></ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Slide' TargetType='Slider'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Slider'>
+ <Grid Height='24' Background='Transparent'><Border Height='4' CornerRadius='2' Background='#LINE' VerticalAlignment='Center'/>
+  <Track x:Name='PART_Track'>
+   <Track.DecreaseRepeatButton><RepeatButton Command='Slider.DecreaseLarge' Focusable='False'><RepeatButton.Template><ControlTemplate><Grid Background='Transparent'><Border Height='4' CornerRadius='2' Background='#ACCENT' VerticalAlignment='Center'/></Grid></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
+   <Track.IncreaseRepeatButton><RepeatButton Command='Slider.IncreaseLarge' Focusable='False'><RepeatButton.Template><ControlTemplate><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
+   <Track.Thumb><Thumb><Thumb.Template><ControlTemplate><Grid Width='20' Height='20'><Ellipse Fill='#CARD' Stroke='#LINE'/><Ellipse Width='11' Height='11' Fill='#ACCENT'/></Grid></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+  </Track></Grid></ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Primary' TargetType='Button'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='#CARD'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+ <Border x:Name='b' Background='#ACCENT' CornerRadius='5' Padding='16,7'><ContentPresenter HorizontalAlignment='Center'/></Border>
+ <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Opacity' Value='0.88'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='b' Property='Opacity' Value='0.45'/></Trigger></ControlTemplate.Triggers>
+</ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Chip' TargetType='Button'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='#TEXT'/><Setter Property='FontSize' Value='12.5'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+ <Border x:Name='b' Background='#CONTROL' BorderBrush='#LINE' BorderThickness='1' CornerRadius='5' Padding='4,5'><ContentPresenter HorizontalAlignment='Center'/></Border>
+ <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#HOVER'/></Trigger></ControlTemplate.Triggers>
+</ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key='Field' TargetType='TextBox'><Setter Property='Foreground' Value='#TEXT'/><Setter Property='CaretBrush' Value='#TEXT'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TextBox'>
+ <Border x:Name='b' Background='#CONTROL' BorderBrush='#LINE' BorderThickness='1' CornerRadius='5' Padding='8,6'><Grid><TextBlock x:Name='h' Text='{TemplateBinding Tag}' Foreground='#DIM' Margin='2,0' IsHitTestVisible='False' Visibility='Collapsed' TextTrimming='CharacterEllipsis'/><ScrollViewer x:Name='PART_ContentHost'/></Grid></Border>
+ <ControlTemplate.Triggers><Trigger Property='Text' Value=''><Setter TargetName='h' Property='Visibility' Value='Visible'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='b' Property='BorderBrush' Value='#ACCENT'/></Trigger></ControlTemplate.Triggers>
+</ControlTemplate></Setter.Value></Setter></Style>
+</ResourceDictionary>";
+            foreach (var (k, b) in new[] { ("#ACCENT", Accent), ("#CARD", Card), ("#CONTROL", Control), ("#DIM", Dim), ("#TEXT", Text), ("#HOVER", Hover), ("#LINE", Line) }) x = x.Replace(k, C(b));
+            return (ResourceDictionary)XamlReader.Parse(x);
+        }
+        /// 미리 알림을 고르는 버튼 (여러 개 선택)
+        public Button PreAlertButton(Prefs p, ResourceDictionary res, Func<string> caption)
+        {
+            var b = new Button { Style = (Style)res["Plain"], Content = new TextBlock { Text = caption(), TextTrimming = TextTrimming.CharacterEllipsis } };
+            b.Click += (s, e) =>
+            {
+                var m = new ContextMenu { FontFamily = Glyphs.Family(p.UiLang), FontSize = 13, PlacementTarget = b, Placement = PlacementMode.Bottom };
+                foreach (var v in new[] { 30, 60, 120, 300, 600, 900 })
+                {
+                    var i = new MenuItem { Header = new TextBlock { Text = TimeFormat.Before(v) }, IsCheckable = true, IsChecked = p.PreAlerts.Contains(v), StaysOpenOnClick = true };
+                    i.Click += (x, y) =>
+                    {
+                        p.PreAlerts = p.PreAlerts.Where(q => q != v).Concat(i.IsChecked ? new[] { v } : new int[0]).OrderByDescending(q => q).ToArray();
+                        ((TextBlock)b.Content).Text = caption();
+                    };
+                    m.Items.Add(i);
+                }
+                m.IsOpen = true;
+            };
+            return b;
+        }
+        public static string PreAlertList(Prefs p) => string.Join(" · ", p.PreAlerts.OrderBy(v => v).Select(TimeFormat.Before));
+    }
+
     sealed class SettingsWindow : Window
     {
         readonly Prefs p = Prefs.I;
@@ -42,22 +141,21 @@ namespace Tock
         public int Tab { get; private set; }
         string built;
 
+        readonly Skin skin;
         readonly bool dark;
         readonly Brush bg, card, line, text, dim, accent, hover, control;
 
         public SettingsWindow() : this(null) { }
         public SettingsWindow(bool? forceDark)
         {
-            dark = forceDark ?? IsDark();
-            bg = U.Hex(dark ? 0x202020u : 0xF3F3F3).Brush(); card = U.Hex(dark ? 0x2B2B2Bu : 0xFFFFFF).Brush(); line = U.Hex(dark ? 0x3A3A3Au : 0xE5E5E5).Brush();
-            text = U.Hex(dark ? 0xFFFFFFu : 0x1B1B1B).Brush(); dim = U.Hex(dark ? 0xA8A8A8u : 0x636363).Brush(); accent = U.Hex(dark ? 0x4CA6FFu : 0x0067C0).Brush();
-            hover = U.Hex(dark ? 0x333333u : 0xE9E9E9).Brush(); control = U.Hex(dark ? 0x383838u : 0xFBFBFB).Brush();
+            skin = new Skin(forceDark);
+            dark = skin.Dark; bg = skin.Bg; card = skin.Card; line = skin.Line; text = skin.Text; dim = skin.Dim; accent = skin.Accent; hover = skin.Hover; control = skin.Control;
 
             Width = 800; Height = 640; MinWidth = 720; MinHeight = 420;
             Background = bg; Foreground = text; FontSize = 14; UseLayoutRounding = true;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             using (var s = Res.Open("Tock.ico")) Icon = BitmapFrame.Create(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-            Resources.MergedDictionaries.Add(Styles());
+            Resources.MergedDictionaries.Add(skin.Styles());
 
             var g = new Grid();
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 190 });
@@ -74,18 +172,12 @@ namespace Tock
             Sync();
         }
 
-        static bool IsDark()
-        {
-            using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-                return k?.GetValue("AppsUseLightTheme") is int v && v == 0;
-        }
-
         public void Select(int tab) { Tab = tab; built = null; Sync(); scroll.ScrollToTop(); }
 
         /// 언어나 보이는 줄이 바뀔 때만 화면을 다시 만들고, 나머지는 값만 갱신 (슬라이더 드래그가 끊기지 않게)
         void Sync()
         {
-            var key = string.Join("|", Tab, p.UiLang.Id, p.AppLang, p.H12, p.Seconds, p.ShowDate);
+            var key = string.Join("|", Tab, p.UiLang.Id, p.AppLang, p.H12, p.Seconds, p.ShowDate, string.Join(",", p.Presets));
             if (key != built) { built = key; Build(); }
             foreach (var a in refresh) a();
         }
@@ -97,7 +189,7 @@ namespace Tock
             refresh.Clear(); nav.Children.Clear(); page.Children.Clear();
             FontFamily = new FontFamily(p.UiLang.Fonts + ", Segoe UI");
             Language = XmlLanguage.GetLanguage(p.UiLang.Culture);
-            var tabs = new[] { ("일반", "gear_alt"), ("언어 및 지역", "globe"), ("외관", "paintbrush"), ("단축키", "keyboard"), ("정보", "info_circle") };
+            var tabs = new[] { ("일반", "gear_alt"), ("언어 및 지역", "globe"), ("외관", "paintbrush"), ("타이머", "timer"), ("단축키", "keyboard"), ("정보", "info_circle") };
             for (int i = 0; i < tabs.Length; i++)
             {
                 var n = i; var on = i == Tab;
@@ -113,7 +205,7 @@ namespace Tock
             }
             Title = "Tock — " + T(tabs[Tab].Item1);
             page.Children.Add(new TextBlock { Text = T(tabs[Tab].Item1), FontSize = 26, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 14) });
-            new Action[] { General, Region, Appearance, Shortcuts, About }[Tab]();
+            new Action[] { General, Region, Appearance, TimerPage, Shortcuts, About }[Tab]();
         }
 
         static void AutomationName(DependencyObject o, string n) => System.Windows.Automation.AutomationProperties.SetName(o, n);
@@ -270,8 +362,8 @@ namespace Tock
                 Slide(T("불투명도"), .2, 1, .01, T("투명"), T("불투명"), () => p.Opacity, v => p.Opacity = v, Pct),
                 Toggle(T("화면 가장자리에 붙이기"), () => p.Snap, v => p.Snap = v));
             var reset = new Button { Content = T("기본값으로 되돌리기"), Style = (Style)Resources["Plain"] };
-            reset.Click += (s, e) => { p.GlowStrength = 1; p.GhostScale = 1; p.LetterSpacing = 0; p.Opacity = .94; };
-            refresh.Add(() => reset.IsEnabled = !(p.GlowStrength == 1 && p.GhostScale == 1 && p.LetterSpacing == 0 && Math.Abs(p.Opacity - .94) < .005));
+            reset.Click += (s, e) => { p.GlowStrength = 1; p.GhostScale = Prefs.DefaultGhost; p.LetterSpacing = Prefs.DefaultSpacing; p.Opacity = .94; };
+            refresh.Add(() => reset.IsEnabled = !(p.GlowStrength == 1 && p.GhostScale == Prefs.DefaultGhost && Math.Abs(p.LetterSpacing - Prefs.DefaultSpacing) < .005 && Math.Abs(p.Opacity - .94) < .005));
             Card(T("디스플레이 효과"), T("네온은 숫자 주변으로 번지는 빛, 꺼진 세그먼트는 숫자 뒤에 희미하게 비치는 8 모양의 진하기입니다."),
                 Slide(T("네온"), 0, 2, .05, T("끔"), T("강하게"), () => p.GlowStrength, v => p.GlowStrength = v, Pct),
                 Slide(T("꺼진 세그먼트"), 0, 3, .05, T("숨김"), T("진하게"), () => p.GhostScale, v => p.GhostScale = v, Pct),
@@ -279,19 +371,68 @@ namespace Tock
                 Row("", reset));
         }
 
+        void TimerPage()
+        {
+            string Cap() => p.PreAlerts.Length == 0 ? T("끔") : Skin.PreAlertList(p);
+            var pre = skin.PreAlertButton(p, Resources, Cap); pre.MaxWidth = 340;
+            refresh.Add(() => ((TextBlock)pre.Content).Text = Cap());
+            Card(T("타이머"), T("타이머 시간보다 긴 미리 알림은 건너뜁니다. 끝난 알림은 시계 클릭이나 ⌥⌘E로 끕니다."),
+                Toggle(T("밀리초 표시"), () => p.TimerMillis, v => p.TimerMillis = v),
+                Row(T("끝나기 전 알림"), pre),
+                Pick(T("끝날 때 소리"), Sounds.All.Select(s => (s.id, T(s.label))), () => p.TimerSound, v => { p.TimerSound = v; Sounds.Play(v); }),
+                Toggle(T("소리 반복 (최대 1분)"), () => p.SoundRepeat, v => p.SoundRepeat = v),
+                Toggle(T("알림 센터에 알림"), () => p.TimerNotify, v => p.TimerNotify = v),
+                Toggle(T("끝나면 시계 깜빡임"), () => p.TimerFlash, v => p.TimerFlash = v),
+                Toggle(T("끝난 뒤 초과 시간 표시"), () => p.TimerOvertime, v => p.TimerOvertime = v));
+
+            var chips = new UniformGrid { Columns = 4, Margin = new Thickness(12, 12, 12, 8) };
+            foreach (var v in p.Presets)
+            {
+                var d = new DockPanel();
+                var x = new Button { Content = Icons.View("xmark", 9, dim), Style = (Style)Resources["Nav"], Margin = new Thickness(0), Width = 26, Height = 26, Cursor = Cursors.Hand };
+                x.Template = (ControlTemplate)XamlReader.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Border Background='Transparent'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border></ControlTemplate>");
+                AutomationName(x, TimeFormat.Spoken(v) + " ×");
+                x.Click += (s, e) => p.Presets = p.Presets.Where(q => q != v).ToArray();
+                DockPanel.SetDock(x, Dock.Right); d.Children.Add(x);
+                d.Children.Add(new TextBlock { Text = TimeFormat.Spoken(v), FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(9, 0, 0, 0) });
+                chips.Children.Add(new Border { Background = control, BorderBrush = line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Margin = new Thickness(4), Child = d });
+            }
+            var add = new DockPanel { Margin = new Thickness(16, 10, 14, 10) };
+            var field = new TextBox { Style = (Style)Resources["Field"], Tag = T("예: 5, 1:30, 1h30, 2d3h") };
+            AutomationName(field, T("프리셋"));
+            var ok = new Button { Content = T("추가"), Style = (Style)Resources["Plain"], Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
+            void Add()
+            {
+                if (!(TimeFormat.Parse(field.Text) is double v)) return;
+                field.Text = "";
+                p.Presets = p.Presets.Concat(new[] { Math.Max(1, (int)Math.Round(v)) }).Distinct().OrderBy(q => q).ToArray();
+            }
+            field.TextChanged += (s, e) => ok.IsEnabled = TimeFormat.Parse(field.Text) != null;
+            field.KeyDown += (s, e) => { if (e.Key == Key.Enter) { e.Handled = true; Add(); } };
+            ok.Click += (s, e) => Add();
+            DockPanel.SetDock(ok, Dock.Right); add.Children.Add(ok); add.Children.Add(field);
+            Card(T("프리셋"), T("최대 99일 23:59:59까지. 숫자만 쓰면 분, 1:30은 1분 30초입니다."), p.Presets.Length > 0 ? chips : null, add);
+
+            Card(T("스톱워치"), null,
+                Toggle(T("1/100초 표시"), () => p.StopwatchCentis, v => p.StopwatchCentis = v),
+                Toggle(T("LAP 목록 표시"), () => p.LapsVisible, v => p.LapsVisible = v));
+            Card(T("트레이 아이콘"), null, Toggle(T("트레이 아이콘에 남은 시간 표시"), () => p.TrayRemaining, v => p.TrayRemaining = v));
+        }
+
         void Shortcuts()
         {
-            FrameworkElement Keys(string label, string k)
+            FrameworkElement Keys(string label, char k)
             {
                 var s = new StackPanel { Orientation = Orientation.Horizontal };
-                foreach (var t in new[] { "Ctrl", "Alt", k })
+                foreach (var t in HotKeys.Label(k).Split('+'))
                     s.Children.Add(new Border { MinWidth = 26, Height = 24, Padding = new Thickness(7, 0, 7, 0), Margin = new Thickness(4, 0, 0, 0), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), BorderBrush = line, Background = control,
                         Child = new TextBlock { Text = t, FontSize = 12, FontFamily = new FontFamily("Segoe UI"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
                 return Row(label, s);
             }
-            Card(T("전역 단축키"), null, Keys(T("시계 표시 / 숨기기"), "T"), Keys(T("초 표시 켜기/끄기"), "S"), Keys(T("위치 고정 (클릭 통과)"), "L"), Keys(T("하루 진행률 켜기/끄기"), "P"), Keys(T("전체화면 시계"), "F"));
+            Card(T("전역 단축키"), null, Keys(T("시계 표시 / 숨기기"), 'T'), Keys(T("초 표시 켜기/끄기"), 'S'), Keys(T("위치 고정 (클릭 통과)"), 'L'), Keys(T("하루 진행률 켜기/끄기"), 'P'), Keys(T("전체화면 시계"), 'F'),
+                Keys(T("모드 바꾸기 (시계 · 타이머 · 스톱워치)"), 'M'), Keys(T("시작 / 일시정지"), 'G'), Keys(T("LAP · 초기화 · 알림 끄기"), 'E'));
             Card(T("시계 위 마우스 조작"), null,
-                Value(T("클릭"), T("창 버튼 표시")), Value(T("더블클릭"), T("초 표시 켜기/끄기")), Value(T("가장자리·모서리 드래그"), T("크기 조절")),
+                Value(T("클릭"), T("창 버튼 표시")), Value(T("더블클릭"), T("초 표시 켜기/끄기") + " · " + T("타이머·스톱워치: 시작/일시정지")), Value(T("가장자리·모서리 드래그"), T("크기 조절")),
                 Value(T("스크롤"), T("크기") + " ±10%"), Value("Alt + " + T("스크롤"), T("불투명도") + " ±10%"),
                 Value(T("드래그"), T("이동 (가장자리에 붙음)")), Value("Ctrl + " + T("드래그"), T("스냅 없이 이동")),
                 Value(T("초록 버튼"), T("전체화면 시계")), Value(T("우클릭"), T("빠른 설정 메뉴")));
@@ -316,52 +457,6 @@ namespace Tock
             var tb = new TextBlock(link) { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0), FontSize = 13 };
             s.Children.Add(tb);
             Card(null, null, s);
-        }
-
-        // ---- 컨트롤 모양 ----
-
-        ResourceDictionary Styles()
-        {
-            string C(Brush b) => ((SolidColorBrush)b).Color.ToString();
-            var x = @"<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
-<Style x:Key='Focus'><Setter Property='Control.Template'><Setter.Value><ControlTemplate><Border BorderBrush='#ACCENT' BorderThickness='2' CornerRadius='6' Margin='-3'/></ControlTemplate></Setter.Value></Setter></Style>
-<Style x:Key='Switch' TargetType='ToggleButton'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ToggleButton'>
- <Border x:Name='b' Width='42' Height='22' CornerRadius='11' Background='Transparent' BorderBrush='#DIM' BorderThickness='1'><Ellipse x:Name='k' Width='12' Height='12' Fill='#DIM' HorizontalAlignment='Left' Margin='4,0'/></Border>
- <ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='b' Property='Background' Value='#ACCENT'/><Setter TargetName='b' Property='BorderBrush' Value='#ACCENT'/><Setter TargetName='k' Property='HorizontalAlignment' Value='Right'/><Setter TargetName='k' Property='Fill' Value='#CARD'/></Trigger></ControlTemplate.Triggers>
-</ControlTemplate></Setter.Value></Setter></Style>
-<Style x:Key='Nav' TargetType='Button'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Margin' Value='0,0,0,3'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
- <Border x:Name='b' Background='{TemplateBinding Background}' CornerRadius='6' Padding='12,9,16,9'><ContentPresenter HorizontalAlignment='Left'/></Border>
- <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#HOVER'/></Trigger></ControlTemplate.Triggers>
-</ControlTemplate></Setter.Value></Setter></Style>
-<Style x:Key='Card' TargetType='Button'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
- <Border Background='#CONTROL' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='2' CornerRadius='8' Padding='6'><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter></Style>
-<Style x:Key='Plain' TargetType='Button'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
- <Border x:Name='b' Background='#CONTROL' BorderBrush='#LINE' BorderThickness='1' CornerRadius='5' Padding='14,6'><ContentPresenter HorizontalAlignment='Center'/></Border>
- <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#HOVER'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='b' Property='Opacity' Value='0.45'/></Trigger></ControlTemplate.Triggers>
-</ControlTemplate></Setter.Value></Setter></Style>
-<Style TargetType='ComboBoxItem'><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBoxItem'>
- <Border x:Name='b' Background='Transparent' CornerRadius='4' Padding='10,6' Margin='4,1'><ContentPresenter/></Border>
- <ControlTemplate.Triggers><Trigger Property='IsHighlighted' Value='True'><Setter TargetName='b' Property='Background' Value='#HOVER'/></Trigger><Trigger Property='IsSelected' Value='True'><Setter Property='FontWeight' Value='SemiBold'/><Setter Property='Foreground' Value='#ACCENT'/></Trigger></ControlTemplate.Triggers>
-</ControlTemplate></Setter.Value></Setter></Style>
-<Style x:Key='Pick' TargetType='ComboBox'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Foreground' Value='#TEXT'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBox'>
- <Grid>
-  <ToggleButton Focusable='False' ClickMode='Press' IsChecked='{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}'><ToggleButton.Template><ControlTemplate TargetType='ToggleButton'>
-   <Border x:Name='b' Background='#CONTROL' BorderBrush='#LINE' BorderThickness='1' CornerRadius='5'><Path Data='M0,0 L4,4 L8,0' Stroke='#DIM' StrokeThickness='1.3' HorizontalAlignment='Right' VerticalAlignment='Center' Margin='0,1,11,0'/></Border>
-   <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#HOVER'/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton>
-  <ContentPresenter Content='{TemplateBinding SelectionBoxItem}' ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}' IsHitTestVisible='False' Margin='12,6,30,6' VerticalAlignment='Center'/>
-  <Popup x:Name='PART_Popup' AllowsTransparency='True' Placement='Bottom' VerticalOffset='3' IsOpen='{TemplateBinding IsDropDownOpen}'>
-   <Border Background='#CARD' BorderBrush='#LINE' BorderThickness='1' CornerRadius='7' Padding='0,4' MinWidth='{TemplateBinding ActualWidth}' MaxHeight='{TemplateBinding MaxDropDownHeight}'><ScrollViewer><ItemsPresenter KeyboardNavigation.DirectionalNavigation='Contained'/></ScrollViewer></Border></Popup>
- </Grid></ControlTemplate></Setter.Value></Setter></Style>
-<Style x:Key='Slide' TargetType='Slider'><Setter Property='FocusVisualStyle' Value='{StaticResource Focus}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Slider'>
- <Grid Height='24' Background='Transparent'><Border Height='4' CornerRadius='2' Background='#LINE' VerticalAlignment='Center'/>
-  <Track x:Name='PART_Track'>
-   <Track.DecreaseRepeatButton><RepeatButton Command='Slider.DecreaseLarge' Focusable='False'><RepeatButton.Template><ControlTemplate><Grid Background='Transparent'><Border Height='4' CornerRadius='2' Background='#ACCENT' VerticalAlignment='Center'/></Grid></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
-   <Track.IncreaseRepeatButton><RepeatButton Command='Slider.IncreaseLarge' Focusable='False'><RepeatButton.Template><ControlTemplate><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
-   <Track.Thumb><Thumb><Thumb.Template><ControlTemplate><Grid Width='20' Height='20'><Ellipse Fill='#CARD' Stroke='#LINE'/><Ellipse Width='11' Height='11' Fill='#ACCENT'/></Grid></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
-  </Track></Grid></ControlTemplate></Setter.Value></Setter></Style>
-</ResourceDictionary>";
-            foreach (var (k, b) in new[] { ("#ACCENT", accent), ("#CARD", card), ("#CONTROL", control), ("#DIM", dim), ("#TEXT", text), ("#HOVER", hover), ("#LINE", line) }) x = x.Replace(k, C(b));
-            return (ResourceDictionary)XamlReader.Parse(x);
         }
     }
 }
