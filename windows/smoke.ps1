@@ -14,6 +14,8 @@ public static class W {
   [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
   [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
   public static List<string> Rects(int pid) { var o = new List<string>(); EnumWindows((h,l)=>{ uint p; GetWindowThreadProcessId(h, out p); R r; if (p==pid && IsWindowVisible(h) && GetWindowRect(h, out r) && r.Rt-r.L>20) o.Add(r.L+","+r.T+","+(r.Rt-r.L)+","+(r.B-r.T)); return true; }, IntPtr.Zero); return o; }
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  public static int Front() { uint p; GetWindowThreadProcessId(GetForegroundWindow(), out p); return (int)p; }
   public static void Move(int x,int y){ SetCursorPos(x,y); mouse_event(1,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60);}
   public static void Down(){ mouse_event(2,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60);} public static void Up(){ mouse_event(4,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60);}
   public static void Wheel(int d){ mouse_event(0x800,0,0,d,IntPtr.Zero); System.Threading.Thread.Sleep(80);}
@@ -125,10 +127,10 @@ $app = Start-Process $exe -PassThru; Start-Sleep 4
 $r = @(All); Say ("agenda: " + ((Rects) -join ' | ')); Expect ($r.Count -eq 2) 'the event field is under the clock'
 $c = @($r | Where-Object { $_[0] -eq 300 -and $_[1] -eq 200 })[0]; $i = @($r | Where-Object { $_[1] -ne 200 })[0]
 Expect ($c -and $i -and $i[2] -eq $c[2] -and $i[0] -eq $c[0] -and $i[1] -ge $c[1]+$c[3]+3 -and $i[1] -le $c[1]+$c[3]+8) 'the field has the width of the clock'
-[W]::Move($i[0]+40, $i[1]+[int]($i[3]/2)); [W]::Down(); [W]::Up(); Start-Sleep 1; Shot 'agenda-typing'
+[W]::Move($i[0]+40, $i[1]+[int]($i[3]/2)); [W]::Down(); [W]::Up(); Start-Sleep 1; Shot 'agenda-typing'; $before = [W]::Front(); Expect ($before -eq $app.Id) 'clicking the field gives it the keyboard'
 [Windows.Forms.SendKeys]::SendWait('tomorrow 3pm Lunch with Sam'); Start-Sleep 1; Shot 'agenda-typed'; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 1
 $v = Ini 'agenda.items'; Say "items $v"; Expect ($v -match '^\d+\|\|Lunch with Sam$') 'typing and Enter saves the event'
-Expect ((Ini 'showAgenda') -eq '1') 'the clock shows the event'; Start-Sleep 3; Shot 'agenda-saved'
+Expect ([W]::Front() -ne $app.Id) 'the keyboard goes back after saving'; Expect ((Ini 'showAgenda') -eq '1') 'the clock shows the event'; Start-Sleep 3; Shot 'agenda-saved'
 $i = @(All | Where-Object { $_[1] -gt 200 -and $_[0] -eq 300 } | Sort-Object { $_[1] })[0]
 [W]::Move($i[0]+$i[2]-18, $i[1]+18); [W]::Down(); [W]::Up(); Start-Sleep 1; Shot 'agenda-list'
 $o = @(All | Where-Object { $_[1] -gt 200 -and $_[0] -eq 300 } | Sort-Object { $_[1] })[0]; Say "list $o"; Expect ($o[3] -gt $i[3] + 60) 'the arrow opens the list'

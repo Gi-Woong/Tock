@@ -392,7 +392,7 @@ namespace Tock
         };
         public static string StyleLabel(string id) => Styles.First(s => s.id == id).label ?? L10n.Get("월 일 (글자)");
 
-        public static DateTime Now(Prefs p) => p.Zone == null ? DateTime.Now : TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, p.Zone.Info);
+        public static DateTime Now(Prefs p) => TimeZoneInfo.ConvertTimeFromUtc(Clk.Utc(Clk.Now()), p.Zone?.Info ?? TimeZoneInfo.Local);
 
         public ClockTime(DateTime t, Prefs p)
         {

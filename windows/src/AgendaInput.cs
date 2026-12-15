@@ -48,7 +48,11 @@ namespace Tock
             field.ContextMenu = null;
             var box = new Grid { Background = Brushes.Transparent, Cursor = Cursors.IBeam };
             box.Children.Add(field); box.Children.Add(hint);
+            // 누르는 순간 윈도우가 직접 이 창을 앞으로 가져오게, 마우스가 글 쓰는 자리에 있는 동안만 활성화를 허용
+            box.MouseEnter += (s, e) => this.MakeFloating(false, true);
+            box.MouseLeave += (s, e) => { if (!Typing) this.MakeFloating(false); };
             box.PreviewMouseLeftButtonDown += (s, e) => TakeKeyboard();
+            SourceInitialized += (s, e) => System.Windows.Interop.HwndSource.FromHwnd(this.Handle()).AddHook(Watch);
 
             var line = new DockPanel();
             DockPanel.SetDock(arrow, Dock.Right); DockPanel.SetDock(count, Dock.Right);
@@ -96,13 +100,20 @@ namespace Tock
 
         // ---- 키보드 ----
 
+        IntPtr Watch(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled)
+        {
+            if (msg == 0x21) Remember();   // WM_MOUSEACTIVATE: 아직 쓰던 창이 앞에 있음
+            return IntPtr.Zero;
+        }
+        void Remember() { var f = Native.GetForegroundWindow(); if (f != this.Handle()) back = f; }
+
         public void TakeKeyboard()
         {
-            if (!IsActive)
+            if (Native.GetForegroundWindow() != this.Handle())
             {
-                back = Native.GetForegroundWindow();
+                Remember();
                 this.MakeFloating(false, true);
-                Activate(); Native.SetForegroundWindow(this.Handle());
+                Activate(); Native.TakeForeground(this.Handle());
             }
             field.Focus();
         }

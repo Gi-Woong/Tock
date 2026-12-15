@@ -29,6 +29,18 @@ namespace Tock
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+        [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+
+        /// 윈도우가 앞으로 나오는 것을 막으면, 지금 앞에 있는 창과 입력을 잠깐 이어서 다시 시도
+        public static void TakeForeground(IntPtr h)
+        {
+            if (SetForegroundWindow(h) && GetForegroundWindow() == h) return;
+            uint me = GetCurrentThreadId(), other = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
+            if (other == 0 || other == me || !AttachThreadInput(me, other, true)) return;
+            try { SetForegroundWindow(h); } finally { AttachThreadInput(me, other, false); }
+        }
         [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
         [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ToUnicodeEx(uint vk, uint scan, byte[] state, StringBuilder buf, int size, uint flags, IntPtr layout);
