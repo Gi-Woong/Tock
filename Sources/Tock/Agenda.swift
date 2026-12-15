@@ -148,75 +148,13 @@ final class Agenda: ObservableObject {
         return String(String.UnicodeScalarView(kept)).split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    // MARK: 한 줄 입력 ("16:00 세미나", "내일 9:30 회의", "12/20 14:00 발표", "오후 4시 세미나")
+    // MARK: 한 줄 입력 ("16:00 세미나", "내일 오후 3시에 민수랑 회의", "Lunch with Sam next Friday at noon")
 
     /// 날짜가 없으면 오늘, 이미 지난 시각이면 내일
-    static func parse(_ raw: String, now: Date = Date(), timeZone: TimeZone = Prefs.shared.timeZone, monthFirst: Bool = Prefs.shared.uiLang.monthFirst) -> (title: String, start: Date)? {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = timeZone
-        func take(_ pattern: String) -> [String]? {
-            guard let re = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return nil }
-            let ns = s as NSString
-            guard let m = re.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { return nil }
-            let g = (0..<m.numberOfRanges).map { m.range(at: $0).location == NSNotFound ? "" : ns.substring(with: m.range(at: $0)) }
-            s = ns.replacingCharacters(in: m.range, with: " ")
-            return g
-        }
-        // 날짜
-        let today = cal.startOfDay(for: now)
-        var day: Date?
-        func date(_ y: Int?, _ m: Int, _ d: Int) -> Date? {
-            guard (1...12).contains(m), (1...31).contains(d) else { return nil }
-            func make(_ y: Int) -> Date? {
-                guard let r = cal.date(from: DateComponents(year: y, month: m, day: d)), cal.component(.day, from: r) == d else { return nil }
-                return r
-            }
-            if let y { return make(y) }
-            let this = cal.component(.year, from: now)
-            guard let r = make(this) else { return make(this + 1) }
-            return r < today ? make(this + 1) : r   // 지난 날짜는 내년
-        }
-        if let g = take(#"(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)"#) ?? take(#"(?<!\d)(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일"#) {
-            guard let r = date(Int(g[1]), Int(g[2])!, Int(g[3])!) else { return nil }
-            day = r
-        } else if let g = take(#"(?<!\d)(\d{1,2})\s*[월月]\s*(\d{1,2})\s*[일日]"#) {
-            guard let r = date(nil, Int(g[1])!, Int(g[2])!) else { return nil }
-            day = r
-        } else if let g = take(#"(?<![\d/])(\d{1,2})/(\d{1,2})(?![\d/])"#) {
-            let a = Int(g[1])!, b = Int(g[2])!
-            guard let r = monthFirst ? date(nil, a, b) : date(nil, b, a) else { return nil }
-            day = r
-        } else {
-            for (word, n) in [(L("모레"), 2), ("모레", 2), (L("내일"), 1), ("내일", 1), ("tomorrow", 1), (L("오늘"), 0), ("오늘", 0), ("today", 0)]
-            where take("(?<!\\p{L})" + NSRegularExpression.escapedPattern(for: word) + "(?!\\p{L})") != nil {
-                day = cal.date(byAdding: .day, value: n, to: today)
-                break
-            }
-        }
-        // 시각
-        let pre = #"(?:(오전|오후|午前|午後|上午|下午)\s*)?"#, post = #"(?:\s*(am|pm)(?![a-z]))?"#
-        var hour = 0, minute = 0, half = ""
-        if let g = take(#"(?<!\d)"# + pre + #"(\d{1,2}):(\d{2})(?!\d)"# + post) {
-            hour = Int(g[2])!; minute = Int(g[3])!; half = g[1] + g[4].lowercased()
-        } else if let g = take(#"(?<!\d)"# + pre + #"(\d{1,2})\s*[시時时点點](?!간|間)(?:\s*(?:(\d{1,2})\s*[분分]|(반|半)))?"#) {
-            hour = Int(g[2])!; minute = g[4].isEmpty ? Int(g[3]) ?? 0 : 30; half = g[1]
-        } else if let g = take(#"(?<!\d)(\d{1,2})\s*(am|pm)(?![a-z])"#) {
-            hour = Int(g[1])!; half = g[2].lowercased()
-        } else { return nil }
-        if !half.isEmpty {
-            guard (1...12).contains(hour) else { return nil }
-            let pm = ["오후", "午後", "下午", "pm"].contains(half)
-            hour = hour % 12 + (pm ? 12 : 0)
-        }
-        guard (0...23).contains(hour), (0...59).contains(minute) else { return nil }
-        guard var start = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day ?? today) else { return nil }
-        if start <= now {
-            guard day == nil, let t = cal.date(byAdding: .day, value: 1, to: start) else { return nil }
-            start = t
-        }
-        let title = s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return title.isEmpty ? nil : (title, start)
+    static func parse(_ raw: String, now: Date = Date(), timeZone: TimeZone = Prefs.shared.timeZone, monthFirst: Bool = Prefs.shared.uiLang.monthFirst,
+                      guessPM: Bool = [.ko, .en].contains(Prefs.shared.uiLang)) -> (title: String, start: Date)? {
+        var p = AgendaParser(now: now, timeZone: timeZone, monthFirst: monthFirst, guessPM: guessPM)
+        return p.parse(raw)
     }
 
     /// 목록과 미리보기: "오늘 16:00", "내일 09:30", 그 밖에는 날짜
@@ -271,7 +209,7 @@ struct AgendaEditor: View {
     @State private var text = ""
     @FocusState private var focused: Bool
 
-    private var example: String { prefs.uiLang.monthFirst ? L("예: 16:00 세미나, 12/20 9:30 회의") : L("예: 16:00 세미나, 20/12 9:30 회의") }
+    private var example: String { [.ko, .en].contains(prefs.uiLang) ? L("예: 내일 오후 3시에 민수랑 회의") : prefs.uiLang.monthFirst ? L("예: 16:00 세미나, 12/20 9:30 회의") : L("예: 16:00 세미나, 20/12 9:30 회의") }
 
     var body: some View {
         let parsed = Agenda.parse(text)
@@ -282,7 +220,7 @@ struct AgendaEditor: View {
                 Button(L("추가"), action: add).disabled(parsed == nil)
             }
             Text(parsed.map { "= " + Agenda.when($0.start, prefs: prefs) + "  " + $0.title }
-                 ?? (text.isEmpty ? L("시각과 이름을 적으세요. 날짜가 없으면 오늘, 지난 시각이면 내일입니다.") : L("시각과 이름이 모두 필요합니다.")))
+                 ?? (text.isEmpty ? L("시각과 이름을 적으세요. 날짜가 없으면 오늘, 지난 시각이면 내일입니다.") : AgendaParser.repeats(text) ? L("반복 일정은 아직 지원하지 않습니다.") : L("시각과 이름이 모두 필요합니다.")))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(agenda.manual) { e in
                 HStack(spacing: 8) {
