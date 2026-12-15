@@ -50,7 +50,8 @@ $e = Clock; Say "after resize $e"; Expect ($e[2] -lt $d[2]-60 -and $e[0] -eq $d[
 # 우클릭 메뉴
 [W]::Move($e[0]+60, $e[1]+40); [W]::Right(); Start-Sleep 1; Shot 'menu'; Expect (@(Rects).Count -ge 3) 'context menu opens'
 [W]::Keys(0x1B); [W]::Move(40, 600); [W]::Down(); [W]::Up(); Start-Sleep 2
-Expect (@(Rects).Count -eq 1) 'clicking elsewhere hides the row and menu'
+$r = Rects; Say ("after outside click: " + ($r -join ' | ')); Shot 'outside'
+Expect (@($r).Count -eq 1) 'clicking elsewhere hides the row and menu'
 # 단축키
 [W]::Keys(0x11,0x12,0x53); Start-Sleep 1; $f = Clock; Expect ($f[2] -lt $e[2]) 'Ctrl+Alt+S hides seconds'
 [W]::Keys(0x11,0x12,0x54); Start-Sleep 1; Expect (@(Rects).Count -eq 0) 'Ctrl+Alt+T hides the clock'
