@@ -341,7 +341,7 @@ namespace Tock
         internal void Test(string text, bool opened, bool typing) { Opened = opened; Typing = typing; editing = null; said = null; field.Text = text; headKey = listKey = null; }
         internal int Capsules => caps.Children.Count;
         internal string Message => note.Text;
-        internal string Value => field.Text;
+        internal string Value => this.field.Text;
         internal void Key1(Key k) { if (k == Key.Enter) Commit(); else if (k == Key.Escape) Cancel(); else if (k == Key.Tab) Take(Suggestions()[0]); }
         internal void EditFirst() => Edit(agenda.Items[0]);
     }

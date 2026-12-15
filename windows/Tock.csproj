@@ -5,7 +5,7 @@
     <TargetFramework>net48</TargetFramework>
     <AssemblyName>Tock</AssemblyName>
     <RootNamespace>Tock</RootNamespace>
-    <LangVersion>latest</LangVersion>
+    <LangVersion>13</LangVersion>
     <Version>0.5.0</Version>
     <Product>Tock</Product>
     <Company>Gi-Woong</Company>
