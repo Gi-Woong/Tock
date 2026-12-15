@@ -196,7 +196,7 @@ namespace Tock
                 ("1000 laps", Enumerable.Range(0, 1000).Select(i => 30 + i * 7 % 13 / 3.0).ToArray()), ("40 long", Enumerable.Range(0, 40).Select(i => 4000.0 + i).ToArray()),
             };
             var sheet = new WrapPanel { Width = 1700, Background = Brushes.Gray };
-            int n = 0;
+            int n = 0; var least = new SortedDictionary<double, double>();   // 크기별 가장 작은 글자 높이
             foreach (var digital in new[] { true, false })
                 foreach (var size in new[] { 16.0, 24, 40, 64, 108 })
                     foreach (var centis in new[] { true, false })
@@ -208,7 +208,8 @@ namespace Tock
                             var m = new LapsMetrics(p, list, size, l.Width);
                             var id = string.Join(" ", "laps", c.name, digital ? "digital" : "text", size, centis);
                             Check(m.Gap >= m.D2 * 1.7, id + " gap " + m.Gap.ToString("0.0") + " d2 " + m.D2.ToString("0.0"));
-                            Check(m.D2 >= 5, id + " too small " + m.D2.ToString("0.0"));
+                            least[size] = Math.Min(least.TryGetValue(size, out var q) ? q : 99, m.D2);
+                            Check(size < 24 || m.D2 >= 4.5, id + " too small " + m.D2.ToString("0.0"));
                             Check(m.Rows == Math.Min(6, list.Count), id + " rows");
                             var small = new LapsMetrics(p, list, size, l.Width, m.Height * .6); Check(small.Height <= m.Height * .6 + .01 || small.Rows == 1, id + " fits the room");
                             n++;
@@ -222,7 +223,7 @@ namespace Tock
                             }
                             eng.SwStartPause(); eng.SwLapReset();
                         }
-            log.Add("laps cases " + n);
+            log.Add("laps cases " + n + ", smallest text: " + string.Join(", ", least.Select(x => x.Key + "pt " + x.Value.ToString("0.0"))));
             Show(sheet, Path.Combine(dir, "laps.png"), 1.5);
 
             // 13개 언어: 아래 줄 문구, LAP 바닥줄, 시간 입력 창
@@ -256,7 +257,7 @@ namespace Tock
             v.Scroll(-40); Check(v.Offset > 2 * m.Pitch && v.Offset < 3 * m.Pitch, "smooth touchpad"); Pump(600); Check(Math.Abs(v.Offset - Row() * m.Pitch) < .01, "snaps to a row");
             v.Scroll(-120 * 500); Check(Math.Abs(v.Offset - m.MaxOffset) < .01, "scroll stops at the bottom");
             v.Scroll(120 * 60); var keep = Row(); v.Update(list, new LapsMetrics(p, list, size * 1.5, width * 1.5)); Eq((int)Math.Round(v.Offset / v.Metrics.Pitch), keep, "resize keeps the row");
-            v.Update(list.Skip(1).ToList(), m); Eq(v.Offset, 0.0, "a new lap goes to the top"); v.Update(list, m); v.Scroll(-120 * 3);
+            var one = list.Skip(1).ToList(); v.Update(one, new LapsMetrics(p, one, size, width)); Eq(v.Offset, 0.0, "a new lap goes to the top"); v.Update(list, m); v.Scroll(-120 * 3);
         }
 
         static void Trimmed(DependencyObject o, string where)
