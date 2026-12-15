@@ -345,7 +345,8 @@ namespace Tock
             Line();
             Add(T("설정…"), () => OpenSettings(0));
             if (!fromTray) Add(T("시계 숨기기"), HideClock, K('T'));
-            else { Add(T("Tock 정보"), () => OpenSettings(5)); Add(T("Tock 종료"), Quit); }
+            else { Add(T("Tock 정보"), () => OpenSettings(5)); }
+            Add(T("Tock 종료"), Quit);   // 트레이 아이콘이 가려져도 종료할 수 있게 우클릭 메뉴에도
             return m;
         }
     }

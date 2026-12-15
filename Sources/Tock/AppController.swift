@@ -199,8 +199,9 @@ final class AppController: NSObject, NSMenuDelegate {
             m.addItem(item(L("시계 숨기기"), "t", #selector(hideClock)))
         } else {
             m.addItem(item(L("Tock 정보"), nil, #selector(openAbout)))
-            m.addItem(item(L("Tock 종료"), "q", #selector(quit), plainCmd: true))
         }
+        // 메뉴 막대가 꽉 차 아이콘이 가려져도 종료할 수 있게 우클릭 메뉴에도 넣음
+        m.addItem(item(L("Tock 종료"), "q", #selector(quit), plainCmd: true))
         return m
     }
 

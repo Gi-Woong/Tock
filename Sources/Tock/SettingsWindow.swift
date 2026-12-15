@@ -521,6 +521,7 @@ struct AboutView: View {
                 Text(L("서체") + ": Pretendard — SIL Open Font License 1.1")
             }
             .font(.system(size: 11)).foregroundStyle(.secondary)
+            Button(L("Tock 종료")) { NSApp.terminate(nil) }.padding(.top, 8)
         }
         .padding(28)
         .frame(maxWidth: .infinity)
