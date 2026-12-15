@@ -53,6 +53,17 @@ struct AgendaParser {
         return g
     }
 
+    /// 앞뒤 빈칸을 빼고, 전각(１５：００)이나 다른 문자 체계의 숫자를 0–9 로
+    private static func plain(_ raw: String) -> String {
+        var out = String.UnicodeScalarView()
+        for u in raw.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars where u != "\u{1}" {
+            if u == "：" { out.append(":") }
+            else if u.value > 127, u.properties.generalCategory == .decimalNumber, let v = u.properties.numericValue { out.append(Unicode.Scalar(UInt8(48 + Int(v)))) }
+            else { out.append(u) }
+        }
+        return String(out)
+    }
+
     // MARK: 숫자와 낱말
 
     private static let koHours = ["한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10, "열한": 11, "열두": 12]
@@ -106,7 +117,7 @@ struct AgendaParser {
 
     mutating func parse(_ raw: String) -> (title: String, start: Date)? {
         guard !Self.repeats(raw) else { return nil }
-        s = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: Self.mark, with: "")
+        s = Self.plain(raw)
         takeLength()
         if let t = takeOffset() { setEnd(t); return finish(t) }
 
@@ -145,7 +156,7 @@ struct AgendaParser {
 
     /// 날짜, 시각, 이름이 적혀 있는지 따로 봄 (제안용). 시각이 없어도 됨
     mutating func parts(_ raw: String) -> Parts {
-        s = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: Self.mark, with: "")
+        s = Self.plain(raw)
         func named() -> Bool {
             guard let t = finish(now)?.title else { return false }
             return t.contains(where: \.isLetter) && !["오전", "오후", "아침", "저녁"].contains(t)
