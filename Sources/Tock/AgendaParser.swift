@@ -58,6 +58,16 @@ struct AgendaParser {
                                     "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "forty-five": 45, "fifty": 50]
     private static let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
+    /// 영어가 아닌 앱 언어의 달 이름 (앞에 날짜가 있을 때만 봄)
+    private static let otherMonths: [String: Int] = {
+        let names = [["januar", "jänner", "enero", "janvier", "gennaio", "janeiro", "января"], ["februar", "febrero", "février", "febbraio", "fevereiro", "февраля"],
+                     ["märz", "marzo", "mars", "março", "марта"], ["abril", "avril", "aprile", "апреля"], ["mai", "mayo", "maggio", "maio", "мая"],
+                     ["juni", "junio", "juin", "giugno", "junho", "июня"], ["juli", "julio", "juillet", "luglio", "julho", "июля"], ["agosto", "août", "августа"],
+                     ["septiembre", "septembre", "settembre", "setembro", "сентября"], ["oktober", "octubre", "octobre", "ottobre", "outubro", "октября"],
+                     ["noviembre", "novembre", "novembro", "ноября"], ["dezember", "diciembre", "décembre", "dicembre", "dezembro", "декабря"]]
+        return Dictionary(uniqueKeysWithValues: names.enumerated().flatMap { i, l in l.map { ($0, i + 1) } })
+    }()
+
     private static func number(_ t: String) -> Int? {
         let k = t.lowercased()
         return Int(k) ?? koHours[k] ?? koMinutes[k] ?? enNumbers[k]
@@ -162,47 +172,86 @@ struct AgendaParser {
     private enum Day { case none, bad, found(Date, fixed: Bool) }
 
     private mutating func takeDay(_ today: Date) -> Day {
+        let cal = self.cal
         func make(_ y: Int, _ m: Int, _ d: Int) -> Date? {
             guard (1...12).contains(m), (1...31).contains(d),
                   let r = cal.date(from: DateComponents(year: y, month: m, day: d)), cal.component(.day, from: r) == d else { return nil }
             return r
         }
-        /// 연도가 없으면 올해, 지난 날짜면 내년
+        let thisYear = cal.component(.year, from: today)
+        var yearHint: Int?   // "내년 3월 5일"
+        /// 연도가 없으면 올해, 지난 날짜면 내년. 두 자리 연도는 2000년대
         func date(_ y: Int?, _ m: Int, _ d: Int) -> Date? {
-            if let y { return make(y, m, d) }
-            let this = cal.component(.year, from: today)
-            guard let r = make(this, m, d) else { return make(this + 1, m, d) }
-            return r < today ? make(this + 1, m, d) : r
+            if let y = y ?? yearHint { return make(y < 100 ? 2000 + y : y, m, d) }
+            guard let r = make(thisYear, m, d) else { return make(thisYear + 1, m, d) }
+            return r < today ? make(thisYear + 1, m, d) : r
         }
         func add(_ c: Calendar.Component, _ n: Int) -> Date { cal.date(byAdding: c, value: n, to: today)! }
+        /// n달 뒤의 d일 (d 가 없으면 말일)
+        func inMonth(_ n: Int, _ d: Int?) -> Date? {
+            let first = cal.date(byAdding: .month, value: n, to: cal.dateInterval(of: .month, for: today)!.start)!
+            let c = cal.dateComponents([.year, .month], from: first)
+            return make(c.year!, c.month!, d ?? cal.range(of: .day, in: .month, for: first)!.count)
+        }
+        func months(_ w: String) -> Int { w.hasPrefix("다다음") ? 2 : w.hasPrefix("이") ? 0 : 1 }
         let p = #"(?:에는|에|은|날|로|으로)?(?!\p{L})"#, on = #"(?:(?<!\p{L})(?:on|for|by)\s+)?(?:the\s+)?"#
+        let tail = #"(?:\s*[일日号號])?(?:날)?(?:에(?!\p{L}))?"#
+        let Y = #"((?:19|20)\d{2})"#, start = #"(?<![\p{L}\d.:/-])"#
+        // 점이나 하이픈으로 쓴 짧은 날짜는 바로 뒤에 요일이나 시각이 올 때만 날짜로 봄 ("3-4명", "1.5 버전")
+        let thenTime = #"(?=\s*\.?\s*(?:\(?[월화수목금토일](?:요일|욜|\))|(?:(?:새벽|아침|오전|낮|점심|오후|저녁|밤|at|um|à|a\s+las|às|alle|в|@)\s*)?\d{1,2}(?::\d|\s*[시時时点](?!즌|리즈|간)|\s*(?:am|pm)(?!\p{L}))|정오|자정|noon|midnight))"#
+        let thisOrNext = #"(?<!\p{L})(이번\s*달|이달|다다음\s*달|다음\s*달|담\s*달|내달)\s*"#
+
+        if let g = take(#"(?<!\p{L})(올해|금년|내년|명년|후년)(?:에)?\s*(?=\d{1,2}\s*(?:[월月/.-]))"#) {
+            yearHint = thisYear + (["올해", "금년"].contains(g[1]) ? 0 : g[1] == "후년" ? 2 : 1)
+        }
+        takeSpokenDate()
 
         var exact: Date?, hit = false
-        if let g = take(#"(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)(?:에(?!\p{L}))?"#) ?? take(#"(?<!\d)(\d{4})\s*[년年]\s*(\d{1,2})\s*[월月]\s*(\d{1,2})\s*[일日](?:에(?!\p{L}))?"#) {
+        if let g = take(start + Y + #"\s?([-/.])\s?(\d{1,2})\s?\2\s?(\d{1,2})(?!\d)(?:T(?=\d)|\.(?!\d)|"# + tail + ")") {   // 2026-12-20, 2026. 12. 20.
+            hit = true; exact = date(Int(g[1]), Int(g[3])!, Int(g[4])!)
+        } else if let g = take(#"(?<!\d)['’‘]?((?:20)?\d{2})\s*[년年]\s*(\d{1,2})\s*[월月]\s*(\d{1,2})(?!\d|:|\s*[시時时点])"# + tail) {
             hit = true; exact = date(Int(g[1]), Int(g[2])!, Int(g[3])!)
-        } else if let g = take(#"(?<!\d)(\d{1,2})\s*[월月]\s*(\d{1,2})\s*[일日](?:에(?!\p{L}))?"#) {
+        } else if let g = take(start + #"(\d{1,2})\s?([-/.])\s?(\d{1,2})\s?\2\s?"# + Y + #"(?!\d)(?:에(?!\p{L}))?"#) {   // 20.12.2026, 12/20/2026
+            hit = true
+            let a = Int(g[1])!, b = Int(g[3])!, y = Int(g[4])!
+            exact = monthFirst ? make(y, a, b) ?? make(y, b, a) : make(y, b, a) ?? make(y, a, b)
+        } else if let g = take(start + #"(\d{1,2})\s?([-/.])\s?(\d{1,2})\s?\2\s?(\d{1,2})(?![\d:]|[-/]\d)(?:\.(?!\d)|"# + tail + ")") {   // 26.12.20, 12/20/26, 20.12.26
+            hit = true
+            let a = Int(g[1])!, b = Int(g[3])!, c = Int(g[4])!
+            // 자리만으로는 알 수 없으므로 언어의 순서대로 보고 앞으로 올 날짜가 되는 것을 고름
+            let orders = monthFirst ? [(a, b, c), (c, a, b), (c, b, a)] : [(c, b, a), (a, b, c), (c, a, b)]
+            exact = orders.compactMap { date($0.0, $0.1, $0.2) }.first { $0 >= today && $0 < add(.year, 20) }
+        } else if let d = takeDigits(today, make) {   // 20261220, 261220
+            hit = true; exact = d
+        } else if let g = take(#"(?<!\d)(\d{1,2})\s*[월月]\s*(\d{1,2})(?:\s*[일日号號](?:날)?(?:에(?!\p{L}))?|(?![\p{L}\d:./-]|\s*[시時时点]))"#) {   // 12월 20일, 12월 20
             hit = true; exact = date(nil, Int(g[1])!, Int(g[2])!)
-        } else if let g = take(#"(?<![\d/])(\d{1,2})/(\d{1,2})(?![\d/])(?:에(?!\p{L}))?"#) {
+        } else if let g = take(#"(?<!\d)(\d{1,2})\s*월\s*말일"# + p) {
+            hit = true
+            let m = Int(g[1])!, y = yearHint ?? (m < cal.component(.month, from: today) ? thisYear + 1 : thisYear)
+            exact = make(y, m, 1).flatMap { make(y, m, cal.range(of: .day, in: .month, for: $0)!.count) }
+        } else if let g = take(thisOrNext + "말일" + p) {
+            hit = true; exact = inMonth(months(g[1]), nil)
+        } else if take(#"(?<!\p{L})(?:말일"# + p + #"|월말(?:에)?"# + thenTime + ")") != nil {
+            hit = true; exact = inMonth(0, nil)
+        } else if let g = take(#"(?<![\d/])(\d{1,2})/(\d{1,2})(?![\d/])"# + tail) {
             hit = true
             let a = Int(g[1])!, b = Int(g[2])!
             exact = monthFirst ? date(nil, a, b) : date(nil, b, a)
-        } else if monthFirst, let g = take(#"(?<![\p{L}\d.])(1[0-2]|0?[1-9])\.\s?([0-3]\d)(?![\d%]|\.\d)\.?"#) {   // 12.25
+        } else if monthFirst, let g = take(#"(?<![\p{L}\d.])(1[0-2]|0?[1-9])\.\s?([0-3]\d)(?![\d%]|\.\d)\.?"#)   // 12.25
+                    ?? take(start + #"(1[0-2]|0?[1-9])(?:\.\s?|-)([0-3]?\d)(?!\d|[.-]\d)\.?"# + thenTime) {                     // 1.5 15:00, 12-20 오후 3시
             hit = true; exact = date(nil, Int(g[1])!, Int(g[2])!)
+        } else if !monthFirst, let g = take(start + #"([0-3]?\d)\.\s?(1[0-2]|0?[1-9])\.(?!\d)"#) ?? take(start + #"([0-3]?\d)[.-](1[0-2]|0?[1-9])(?![\d.-])"# + thenTime) {   // 20.12.
+            hit = true; exact = date(nil, Int(g[2])!, Int(g[1])!)
         } else if let g = take(on + #"(?<!\p{L})"# + Self.enMonth + #"\s+(\d{1,2})(?:st|nd|rd|th)?(?!\d|:|\s*(?:am|pm|a\.m|p\.m)(?!\p{L}))(?:,?\s+(20\d{2})(?!\d))?"#) {
             hit = true; exact = date(Int(g[3]), Self.months.firstIndex(of: String(g[1].lowercased().prefix(3)))! + 1, Int(g[2])!)
-        } else if let g = take(on + #"(?<![\d:/])(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?"# + Self.enMonth + #"(?!\p{L})(?:,?\s+(20\d{2})(?!\d))?"#) {
+        } else if let g = take(on + #"(?<![\d:/])(\d{1,2})(?:st|nd|rd|th)?(?:\s+|-)(?:of\s+)?"# + Self.enMonth + #"(?!\p{L})(?:(?:,?\s+|-)(20\d{2})(?!\d))?"#) {
             hit = true; exact = date(Int(g[3]), Self.months.firstIndex(of: String(g[2].lowercased().prefix(3)))! + 1, Int(g[1])!)
-        } else if let g = take(#"(?:(이번|다음)\s*달\s*)(\d{1,2})일"# + p) ?? take(#"(?<![\p{L}\d])()(\d{1,2})일"# + p + #"(?!\s*(?:뒤|후|간|동안|차))"#)
-                    ?? take(#"(?<!\p{L})(?:on|for|by)\s+the\s+()(\d{1,2})(?:st|nd|rd|th)(?!\p{L})"#) {
-            hit = true
-            let d = Int(g[2])!, first = cal.dateInterval(of: .month, for: today)!.start
-            func inMonth(_ n: Int) -> Date? {
-                let c = cal.dateComponents([.year, .month], from: cal.date(byAdding: .month, value: n, to: first)!)
-                return make(c.year!, c.month!, d)
-            }
-            if g[1] == "다음" { exact = inMonth(1) }
-            else if g[1] == "이번" { exact = inMonth(0) }
-            else { exact = (0...2).compactMap(inMonth).first { $0 >= today } }
+        } else if let g = take(#"(?<![\d:/])(\d{1,2})(?:\.|er|º|°)?\s+(?:de\s+)?("# + Self.otherMonths.keys.sorted { $0.count > $1.count }.joined(separator: "|") + #")(?!\p{L})(?:\s+(?:de\s+)?(20\d{2})(?!\d))?"#) {   // 20. Dezember, 20 de diciembre de 2026
+            hit = true; exact = date(Int(g[3]), Self.otherMonths[g[2].lowercased()]!, Int(g[1])!)
+        } else if let g = take(thisOrNext + #"(\d{1,2})일"# + p) {
+            hit = true; exact = inMonth(months(g[1]), Int(g[2])!)
+        } else if let g = take(#"(?<![\p{L}\d])(\d{1,2})일"# + p + #"(?!\s*(?:뒤|후|간|동안|차))"#) ?? take(#"(?<!\p{L})(?:on|for|by)\s+the\s+(\d{1,2})(?:st|nd|rd|th)(?!\p{L})"#) {
+            hit = true; exact = (0...2).compactMap { inMonth($0, Int(g[1])!) }.first { $0 >= today }
         }
         if hit {
             guard let d = exact, d >= today else { return .bad }
@@ -232,7 +281,7 @@ struct AgendaParser {
         else if let g = take(#"(?<![\p{L}\d])(\d{1,2}|한|두|세)\s*주(?:일)?"# + later + p) { week = Self.number(g[1]) }
 
         var weekday: Int?   // 월 0 … 일 6
-        if let g = take(#"(?:(이번|다음|오는)\s*)?(?<!\p{L})([월화수목금토일])(?:요일|욜)"# + p) {
+        if let g = take(#"(?:(이번|다음|오는)\s*)?(?<!\p{L})([월화수목금토일])(?:요일|욜)"# + p) ?? take(#"()\(([월화수목금토일])\)"#) {
             weekday = "월화수목금토일".firstIndex(of: Character(g[2])).map { "월화수목금토일".distance(from: "월화수목금토일".startIndex, to: $0) }
             if g[1] == "다음", week == nil { week = 1 }
         } else if let g = take(#"(?:(?<!\p{L})(?:on|for|by)\s+)?(?:(?<!\p{L})(next|this|coming)\s+)?(?<!\p{L})"# + Self.enWeek) {
@@ -257,6 +306,30 @@ struct AgendaParser {
             return .found(add(.day, n), fixed: true)
         }
         return .none
+    }
+
+    /// 붙여 쓴 날짜: 20261220, 261220. 사번이나 전화번호와 헷갈리지 않게 올 날짜일 때만
+    private mutating func takeDigits(_ today: Date, _ make: (Int, Int, Int) -> Date?) -> Date?? {
+        let keep = s
+        guard let g = take(#"(?<![\p{L}\d.:/-])(20)?(\d{2})(\d{2})(\d{2})(?![\d:/-]|\.\d)(?:에(?!\p{L}))?"#) else { return nil }
+        if let d = make(2000 + Int(g[2])!, Int(g[3])!, Int(g[4])!) {
+            if !g[1].isEmpty { return .some(d) }
+            if d >= today, d < cal.date(byAdding: .year, value: 5, to: today)! { return .some(d) }
+        }
+        s = keep
+        return nil
+    }
+
+    /// "십이월 이십일" → "12월 20일"
+    private mutating func takeSpokenDate() {
+        let ones = ["일": 1, "이": 2, "삼": 3, "사": 4, "오": 5, "육": 6, "칠": 7, "팔": 8, "구": 9]
+        func value(_ w: String) -> Int {
+            guard let i = w.firstIndex(of: "십") else { return ones[w] ?? 0 }
+            return (ones[String(w[..<i])] ?? 1) * 10 + (ones[String(w[w.index(after: i)...])] ?? 0)
+        }
+        guard let g = take(#"(?<!\p{L})(십[일이]?|[일이삼사오칠팔구]|유|시)월\s*([이삼]?십[일이삼사오육칠팔구]?|[일이삼사오육칠팔구])일(?=에?(?!\p{L}))"#, leaving: "\u{2}") else { return }
+        let m = g[1] == "유" ? 6 : g[1] == "시" ? 10 : value(g[1])
+        s = s.replacingOccurrences(of: "\u{2}", with: "\(m)월 \(value(g[2]))일")
     }
 
     /// "12월 20일 (일)", "Sunday, Dec 20" 처럼 같은 날의 요일을 함께 적었으면 뺌
@@ -285,7 +358,7 @@ struct AgendaParser {
             let pm = g[4].lowercased().hasPrefix("p")
             return clock(h, Int(g[2]) ?? 0, h % 12 <= e % 12 ? (pm ? .pm : .am) : (pm ? .am : .pm), "")
         }
-        if let g = take(P + l + #"(\d{1,2})\s*[~–-]\s*\d{1,2}\s*시(?!간)"# + Self.koParticle, leaving: M) { return clock(Int(g[2])!, 0, Self.half(g[1]), g[1], hint) }
+        if let g = take(P + l + #"(\d{1,2})\s*[~–-]\s*\d{1,2}\s*시(?!간|즌|리즈)"# + Self.koParticle, leaving: M) { return clock(Int(g[2])!, 0, Self.half(g[1]), g[1], hint) }
         if let g = take(#"(?<!\p{L})from\s+(\d{1,2})(?::(\d{2}))?\s+(?:to|until)\s+\d{1,2}(?::\d{2})?(?!\d|\s*[ap]\.?m)"#, leaving: M) { return clock(Int(g[1])!, Int(g[2]) ?? 0, nil, "", hint) }
 
         // 16:00, 오후 4:30, 4:30 pm
