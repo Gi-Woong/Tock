@@ -16,6 +16,8 @@ namespace Tock
         string s = "";
         /// Parse 뒤에 읽음: 끝나는 시각을 적었으면 ("3시부터 5시까지", "3~5시", "1시간 동안")
         public DateTime? End { get; private set; }
+        /// Parse 뒤에 읽음: 오전/오후를 안 적어서 다르게도 읽을 수 있는 시각 (제안용)
+        public List<DateTime> Others { get; private set; } = new List<DateTime>();
         (int h, int m, bool exact)? endHour;   // exact: 24시간제나 오전/오후로 적음
         int? length;   // 분
 
@@ -144,8 +146,10 @@ namespace Tock
             DateTime? Make(DateTime d, int h) => On(d.AddDays(clock.NextDay ? 1 : 0), h, clock.Minute);
             var hours = new[] { clock.Hour };
             if (clock.Open && clock.Hour >= 1 && clock.Hour <= 11)
-                hours = clock.Hour <= 6 ? new[] { clock.Hour + 12 } : clock.CanFlip ? new[] { clock.Hour, clock.Hour + 12 } : hours;
+                hours = clock.Hour <= 6 ? new[] { clock.Hour + 12 } : clock.CanFlip || isFixed && day == today ? new[] { clock.Hour, clock.Hour + 12 } : hours;
             var from = day ?? today;
+            if (clock.Open && clock.Hour >= 1 && clock.Hour <= 11)   // 새벽은 일부러 적을 때가 많아 뺌
+                Others = new[] { clock.Hour, clock.Hour + 12 }.Where(h => h >= 6).Select(h => Make(from, h)).Where(t => t > now).Select(t => t.Value).ToList();
             foreach (var h in hours) if (Make(from, h) is DateTime t && t > now) { SetEnd(t); return Finish(t, clock.Word); }
             if (isFixed) return null;
             // 날짜가 없으면 내일, 요일만 적었으면 다음 주
@@ -512,6 +516,7 @@ namespace Tock
     {
         public string Label, Insert;   // 보이는 글 · 입력란에 들어갈 글 (모든 언어에서 다시 읽을 수 있는 꼴)
         public bool ReplacesLast;      // 쓰다 만 마지막 말을 바꿈
+        public bool ReplacesAll;       // 적은 글 전체를 바꿈
     }
 
     /// 일정을 적는 동안 보여 줄 제안. 빠진 것을 날짜 → 시각 → 이름 순서로, 쓰다 만 말은 이어서 완성함
@@ -531,19 +536,61 @@ namespace Tock
             var (day, clock, named) = new AgendaParser(Now, MonthFirst, GuessPM).Parts(raw);
             var tokens = raw.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             var last = tokens.LastOrDefault();
-            IEnumerable<Suggestion> r = new Suggestion[0];
+            IEnumerable<Suggestion> r;
             if (last != null && !char.IsWhiteSpace(raw[raw.Length - 1]))
             {
                 var c = Complete(last, tokens.Length > 1 ? tokens[tokens.Length - 2] : null, day, clock).ToList();
                 if (c.Count > 0) return Unique(c);
             }
             else if (last != null && clock == null && halfWords.TryGetValue(last, out var pm)) return Unique(Hours(pm).Select(h => Of(Clock(h), null, true)));
-            if (day == null) r = new[] { Of(L("오늘")), Of(L("내일")) }.Concat(Enumerable.Range(2, 5).Select(n => Dated(Now.Date.AddDays(n))));
+            var half = clock == null ? new List<Suggestion>() : OtherHalf(raw);
+            if (day == null)
+            {
+                // 이미 적은 시각이 오늘은 다 지났으면 "오늘"을 뺌
+                var today = clock == null || Read(raw + " " + L("오늘") + " x") != null;
+                r = half.Concat(new[] { Of(L("오늘")), Of(L("내일")) }.Skip(today ? 0 : 1)).Concat(Enumerable.Range(2, 5).Select(n => Dated(Now.Date.AddDays(n))));
+            }
             else if (clock == null) r = Times(day.Value);
-            else if (!named) r = Names.Select(n => Of(n));
+            else r = half.Concat(named ? new Suggestion[0] : Names.Select(n => Of(n)));
             return Unique(r);
         }
         static List<Suggestion> Unique(IEnumerable<Suggestion> l) { var seen = new HashSet<string>(); return l.Where(x => seen.Add(x.Label)).ToList(); }
+
+        // ---- 오전/오후를 안 적은 시각 ----
+
+        sealed class Reading { public string Title; public DateTime Start; public DateTime? End; public List<DateTime> Others; }
+        Reading Read(string raw)
+        {
+            var q = new AgendaParser(Now, MonthFirst, GuessPM);
+            return q.Parse(raw) is (string t, DateTime s) ? new Reading { Title = t, Start = s, End = q.End, Others = q.Others } : null;
+        }
+
+        /// "11:30 회의"가 내일 오전으로 읽혔어도 오늘 오후 11시 30분을 고를 수 있게. 다시 읽어 뜻이 같은 것만 냄
+        List<Suggestion> OtherHalf(string raw)
+        {
+            var o = new List<Suggestion>();
+            var full = Read(raw); var r = full ?? Read(raw + " x");
+            if (r == null) return o;
+            foreach (var t in r.Others.Where(t => t != r.Start))
+            {
+                var n = (t.Date - Now.Date).Days;
+                var word = n == 0 ? L("오늘") : n == 1 ? L("내일") : Date(t);
+                var end = r.End == null ? null : t + (r.End - r.Start);
+                var range = end is DateTime e ? Lang == "ko" ? Clock(t) + "부터 " + Clock(e) + "까지" : Clock(t) + "-" + Clock(e) : Clock(t);
+                var text = word + " " + range + (full == null ? "" : " " + r.Title);
+                var again = Read(full == null ? text + " x" : text);
+                if (again != null && again.Start == t && again.End == end && again.Title == r.Title)
+                    o.Add(new Suggestion { Label = (n < 2 ? word : Short(t)) + " " + Clock(t), Insert = text, ReplacesAll = true });
+            }
+            return o;
+        }
+        string Clock(DateTime t)
+        {
+            var h12 = t.Hour % 12 == 0 ? 12 : t.Hour % 12;
+            if (t.Minute == 0) return Clock(t.Hour);
+            if (Lang == "ko") return Clock(t.Hour) + " " + t.Minute + "분";
+            return Lang == "en" && !H24 ? h12 + ":" + t.Minute.ToString("00", CultureInfo.InvariantCulture) + (t.Hour < 12 ? " AM" : " PM") : t.ToString("HH:mm", CultureInfo.InvariantCulture);
+        }
 
         string Date(DateTime d) => Lang == "ko" ? d.Month + "월 " + d.Day + "일" : MonthFirst ? d.Month + "/" + d.Day : d.Day + "/" + d.Month;
         Suggestion Dated(DateTime d, bool last = false) => Of(Short(d), Date(d), last);

@@ -115,6 +115,9 @@ struct AgendaParser {
 
     // MARK: 본체
 
+    /// parse 뒤에 읽음: 오전/오후를 안 적어서 다르게도 읽을 수 있는 시각 (제안용)
+    private(set) var others: [Date] = []
+
     mutating func parse(_ raw: String) -> (title: String, start: Date)? {
         guard !Self.repeats(raw) else { return nil }
         s = Self.plain(raw)
@@ -143,9 +146,12 @@ struct AgendaParser {
         }
         var hours = [clock.hour]
         if clock.open, (1...11).contains(clock.hour) {
-            hours = clock.hour <= 6 ? [clock.hour + 12] : clock.canFlip ? [clock.hour, clock.hour + 12] : [clock.hour]
+            hours = clock.hour <= 6 ? [clock.hour + 12] : clock.canFlip || fixed && day == today ? [clock.hour, clock.hour + 12] : [clock.hour]
         }
         let base = day ?? today
+        if clock.open, (1...11).contains(clock.hour) {   // 새벽은 일부러 적을 때가 많아 뺌
+            others = [clock.hour, clock.hour + 12].filter { $0 >= 6 }.compactMap { make(base, $0) }.filter { $0 > now }
+        }
         if let t = hours.compactMap({ make(base, $0) }).first(where: { $0 > now }) { setEnd(t); return finish(t, fallback: clock.word) }
         if fixed { return nil }
         // 날짜가 없으면 내일, 요일만 적었으면 다음 주

@@ -140,7 +140,7 @@ namespace Tock
         void Put(string t) { field.Text = t; field.CaretIndex = t.Length; }
         void Take(Suggestion g)
         {
-            var t = field.Text;
+            var t = g.ReplacesAll ? "" : field.Text;
             string DropLast(string x) { var n = x.Length; while (n > 0 && !char.IsWhiteSpace(x[n - 1])) n--; return x.Substring(0, n); }
             if (g.ReplacesLast) t = DropLast(t.Length > 0 && char.IsWhiteSpace(t[t.Length - 1]) ? t.TrimEnd() : t);   // "오후 " 다음의 "오후 3시"
             if (t != "" && !char.IsWhiteSpace(t[t.Length - 1])) t += " ";

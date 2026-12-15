@@ -7,6 +7,8 @@ struct AgendaSuggestion: Equatable, Identifiable {
     var insert: String
     /// 쓰다 만 마지막 말을 바꿈
     var replacesLast = false
+    /// 적은 글 전체를 바꿈
+    var replacesAll = false
     var id: String { label + "|" + insert }
 }
 
@@ -32,11 +34,39 @@ struct AgendaSuggest {
         } else if let last = tokens.last, parts.clock == nil, let pm = Self.halfWords[last] {
             return hours(pm: pm).map { AgendaSuggestion(label: clock($0), insert: clock($0), replacesLast: true) }
         }
-        if parts.day == nil { return unique(days()) }
+        let half = parts.clock == nil ? [] : otherHalf(raw)
+        if parts.day == nil {
+            // 이미 적은 시각이 오늘은 다 지났으면 "오늘"을 뺌
+            let today = parts.clock == nil || read(raw + " " + L("오늘") + " x") != nil
+            return unique(half + days().dropFirst(today ? 0 : 1))
+        }
         if parts.clock == nil { return unique(times(on: parts.day!)) }
-        if !parts.named { return unique(names.map { AgendaSuggestion(label: $0, insert: $0) }) }
-        return []
+        return unique(half + (parts.named ? [] : names.map { AgendaSuggestion(label: $0, insert: $0) }))
     }
+
+    // MARK: 오전/오후를 안 적은 시각
+
+    private func read(_ raw: String) -> (title: String, start: Date, end: Date?, others: [Date])? {
+        var p = AgendaParser(now: now, timeZone: timeZone, monthFirst: lang.monthFirst, guessPM: guessPM)
+        return p.parse(raw).map { ($0.title, $0.start, p.end, p.others) }
+    }
+
+    /// "11:30 회의"가 내일 오전으로 읽혔어도 오늘 오후 11시 30분을 고를 수 있게. 다시 읽어 뜻이 같은 것만 냄
+    private func otherHalf(_ raw: String) -> [AgendaSuggestion] {
+        let named = read(raw)
+        guard let r = named ?? read(raw + " x") else { return [] }
+        return r.others.filter { $0 != r.start }.compactMap { t in
+            let n = cal.dateComponents([.day], from: day(0), to: cal.startOfDay(for: t)).day ?? 0
+            let word = n == 0 ? L("오늘") : n == 1 ? L("내일") : date(t)
+            let label = (n < 2 ? word : short(t)) + " " + time(t)
+            let end = r.end.map { t.addingTimeInterval($0.timeIntervalSince(r.start)) }
+            let range = end.map { lang == .ko ? time(t) + "부터 " + time($0) + "까지" : time(t) + "-" + time($0) } ?? time(t)
+            let text = word + " " + range + (named == nil ? "" : " " + r.title)
+            guard let again = read(named == nil ? text + " x" : text), again.start == t, again.end == end, again.title == r.title else { return nil }
+            return AgendaSuggestion(label: label, insert: text, replacesAll: true)
+        }
+    }
+    private func time(_ t: Date) -> String { clock(cal.component(.hour, from: t), cal.component(.minute, from: t)) }
 
     private func unique(_ l: [AgendaSuggestion]) -> [AgendaSuggestion] {
         var seen = Set<String>()

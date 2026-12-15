@@ -265,7 +265,7 @@ namespace Tock
                     bool first = r[0] != "de", pm = r[0] == "ko" || r[0] == "en"; var at = new DateTime(2026, 12, 15, int.Parse(r[1]), 40, 12);
                     var q = new AgendaParser(at, first, pm); var a = q.Parse(r[2]); const string f = "yyyy-MM-dd HH:mm"; var inv = System.Globalization.CultureInfo.InvariantCulture;
                     var got = a is (string t, DateTime d) ? d.ToString(f, inv) + "|" + (q.End is DateTime e ? e.ToString(f, inv) : "-") + "|" + t : "nil";
-                    var sug = string.Join(",", new AgendaSuggest { Now = at, Lang = r[0], H24 = r[1] == "20", GuessPM = pm, MonthFirst = first, Recent = new[] { "회고" }, L = L10n.Get, Short = x => x.ToString("yyMMdd", inv) }.For(r[2]).Select(x => x.Insert + (x.ReplacesLast ? "<" : "")));
+                    var sug = string.Join(",", new AgendaSuggest { Now = at, Lang = r[0], H24 = r[1] == "20", GuessPM = pm, MonthFirst = first, Recent = new[] { "회고" }, L = L10n.Get, Short = x => x.ToString("yyMMdd", inv) }.For(r[2]).Select(x => x.Insert + (x.ReplacesLast ? "<" : x.ReplacesAll ? "=" : "")));
                     n++;
                     if (got == r[3] && sug == r[4]) continue;
                     if (++wrong <= 20) log.Add("  " + string.Join(" ", r) + " -> " + got + " " + sug);

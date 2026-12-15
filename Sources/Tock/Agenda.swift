@@ -547,7 +547,7 @@ struct AgendaInputView: View {
     }
 
     private func take(_ g: AgendaSuggestion) {
-        var t = text
+        var t = g.replacesAll ? "" : text
         if g.replacesLast { while let c = t.last, !c.isWhitespace { t.removeLast() } }
         if g.replacesLast, text.last?.isWhitespace == true {   // "오후 " 다음의 "오후 3시"
             t = t.trimmingCharacters(in: .whitespaces)
