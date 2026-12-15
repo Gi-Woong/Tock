@@ -384,24 +384,25 @@ final class AgendaInputPanel: ClockPanel {
 struct AgendaListMetrics {
     static let minWidth: CGFloat = 240  // 시계가 작아도 펼친 목록에서 이름이 보이게
     static let maxRows: CGFloat = 6.5   // 더 있으면 반쯤 보이는 줄로 스크롤할 수 있음을 알림
-    let size, font, row, head, pad: CGFloat
+    let size, font, row, head, pad, gap: CGFloat
     let today: [Agenda.Row], later: [Agenda.Row]
 
     init(prefs: Prefs, now: Date = Date()) {
         size = Self.fontSize(prefs)
         font = max(size * 0.92, 10.5)
-        row = (font * 1.95).rounded()
-        head = (font * 1.6).rounded()
+        row = (font * 1.75).rounded()      // 줄 사이는 좁게, 묶음 사이는 넓게
+        head = (font * 1.55).rounded()
+        gap = (font * 1.5).rounded()
         pad = (size * 0.4).rounded()
         (today, later) = Agenda.shared.rows(at: now)
     }
     static func fontSize(_ prefs: Prefs) -> CGFloat { min(max(ClockConfig.fittedFontSize(prefs) * 0.27, 11), 22) }
 
     var content: CGFloat {
-        head + row * CGFloat(max(today.count, 1)) + (later.isEmpty ? 0 : pad + head + row * CGFloat(later.count))
+        head + row * CGFloat(max(today.count, 1)) + (later.isEmpty ? 0 : gap + head + row * CGFloat(later.count))
     }
     /// 선과 위아래 여백까지
-    var height: CGFloat { 1 + pad * 2 + min(content, head * 2 + pad + row * Self.maxRows) }
+    var height: CGFloat { 1 + pad * 2 + min(content, head * 2 + gap + row * Self.maxRows) }
     var smallest: CGFloat { 1 + pad * 2 + head + row }
 }
 
@@ -479,7 +480,8 @@ struct AgendaInputView: View {
     // MARK: 제안 캡슐
 
     private var suggestions: [AgendaSuggestion] {
-        AgendaSuggest(now: Date(), timeZone: prefs.timeZone, lang: prefs.uiLang, h24: prefs.hourMode == .h24,
+        if let e = editing, text.hasPrefix(e.stamp) { return [] }   // 시각을 그대로 두고 이름만 고치는 중
+        return AgendaSuggest(now: Date(), timeZone: prefs.timeZone, lang: prefs.uiLang, h24: prefs.hourMode == .h24,
                       guessPM: [.ko, .en].contains(prefs.uiLang), recent: agenda.recentTitles).suggestions(for: text)
     }
 
@@ -574,7 +576,8 @@ struct AgendaInputView: View {
                         }
                         ForEach(m.today) { row($0, day: nil, m, th, f, timeWidth, now).id($0.id) }
                         if !m.later.isEmpty {
-                            head(L("이후"), m.later, m, th).padding(.top, m.pad)
+                            Rectangle().fill(th.fg.opacity(0.22)).frame(height: 1).padding(.horizontal, size * 0.9).frame(height: m.gap)
+                            head(L("이후"), m.later, m, th)
                             ForEach(m.later) { row($0, day: day($0.item.start, now), m, th, f, timeWidth, now).id($0.id) }
                         }
                     }
@@ -593,9 +596,13 @@ struct AgendaInputView: View {
     }
 
     private func head(_ title: String, _ rows: [Agenda.Row], _ m: AgendaListMetrics, _ th: Theme) -> some View {
-        Text(title + "  \(rows.filter { $0.kind != .removed }.count)")
-            .font(Font(Fonts.pretendard(max(m.font * 0.82, 9.5)))).foregroundStyle(th.date).lineLimit(1)
-            .padding(.horizontal, size * 0.9).frame(height: m.head)
+        // 묶음 이름은 작고 흐리게, 바로 아래 줄에 붙여서
+        HStack(spacing: m.font * 0.4) {
+            Text(title)
+            Text("\(rows.filter { $0.kind != .removed }.count)").opacity(0.7)
+        }
+        .font(Font(Fonts.pretendard(max(m.font * 0.78, 9.5)))).foregroundStyle(th.date).lineLimit(1)
+        .padding(.horizontal, size * 0.9).frame(height: m.head)
     }
 
     private func day(_ d: Date, _ now: Date) -> String {
