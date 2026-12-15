@@ -316,7 +316,7 @@ struct AgendaEditor: View {
     @State private var text = ""
     @FocusState private var focused: Bool
 
-    static func example(_ prefs: Prefs) -> String { [.ko, .en].contains(prefs.uiLang) ? L("예: 내일 오후 3시에 민수랑 회의") : prefs.uiLang.monthFirst ? L("예: 16:00 세미나, 12/20 9:30 회의") : L("예: 16:00 세미나, 20/12 9:30 회의") }
+    static func example(_ prefs: Prefs) -> String { [.ko, .en].contains(prefs.uiLang) ? L("예: 내일 오후 3시 회의") : prefs.uiLang.monthFirst ? L("예: 16:00 세미나, 12/20 9:30 회의") : L("예: 16:00 세미나, 20/12 9:30 회의") }
 
     var body: some View {
         let parsed = Agenda.parse(text)
