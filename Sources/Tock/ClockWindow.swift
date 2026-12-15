@@ -152,8 +152,8 @@ struct HoverToolbar: View {
         .padding(.horizontal, 5)
         .frame(height: AccessoryRow.height)
         .background(
-            RoundedRectangle(cornerRadius: ClockConfig.radius(prefs, height: AccessoryRow.height)).fill(th.bg.opacity(0.96))
-                .overlay(RoundedRectangle(cornerRadius: ClockConfig.radius(prefs, height: AccessoryRow.height)).strokeBorder(th.stroke.opacity(th.strokeOpacity)))
+            ClockConfig.plate(prefs, height: AccessoryRow.height).fill(th.bg.opacity(0.96))
+                .overlay(ClockConfig.plate(prefs, height: AccessoryRow.height).strokeBorder(th.stroke.opacity(th.strokeOpacity)))
         )
         .foregroundStyle(th.isLight ? Color(hex: 0x1D1D1F) : Color(hex: 0xF5F5F7))
     }

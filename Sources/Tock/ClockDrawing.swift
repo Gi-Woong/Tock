@@ -179,6 +179,11 @@ struct ClockConfig: Equatable {
     var radius: CGFloat { max(0.28 * fontSize * (face == .digital ? 0.85 : 0.78), 8) }
     /// 높이가 낮은 판은 반원까지만
     static func radius(_ p: Prefs, height: CGFloat = .infinity) -> CGFloat { min(ClockConfig(p).radius, height / 2) }
+    /// 시계 아래위에 붙는 판의 모양. 연속 곡선은 높이가 모자라면 테두리 양 끝에 선이 남아서, 그때는 원호로
+    static func plate(_ p: Prefs, height: CGFloat) -> RoundedRectangle {
+        let r = radius(p, height: height)
+        return RoundedRectangle(cornerRadius: r, style: r * 1.53 > height / 2 ? .circular : .continuous)
+    }
 
     init(_ p: Prefs) {
         let eng = TimerEngine.shared
