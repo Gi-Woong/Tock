@@ -9,6 +9,8 @@ struct AgendaItem: Codable, Equatable, Identifiable {
     var id: String
     var title: String
     var start: Date
+    /// 캘린더 앱에서 이 일정을 여는 주소 (Mac 캘린더에서 온 일정만)
+    var link: URL?
 }
 
 /// 시계 아래 줄에 쓸 다음 일정
@@ -153,7 +155,8 @@ final class Agenda: ObservableObject {
                 let now = Date()
                 let q = store.predicateForEvents(withStart: min(dayStart, now.addingTimeInterval(-Self.grace)), end: now.addingTimeInterval(Self.horizon + 600), calendars: use)
                 items = store.events(matching: q).filter(Self.counts).map {
-                    AgendaItem(id: "\($0.calendarItemIdentifier)|\($0.startDate.timeIntervalSince1970)", title: $0.title ?? "", start: $0.startDate)
+                    AgendaItem(id: "\($0.calendarItemIdentifier)|\($0.startDate.timeIntervalSince1970)", title: $0.title ?? "", start: $0.startDate,
+                               link: Self.link(id: $0.calendarItemIdentifier, start: $0.hasRecurrenceRules || $0.isDetached ? $0.startDate : nil))
                 }
             }
             DispatchQueue.main.async {
@@ -162,6 +165,20 @@ final class Agenda: ObservableObject {
                 if self.synced != items { self.synced = items }
             }
         }
+    }
+
+    /// 캘린더 앱이 그 일정을 골라 보여 주는 주소. 반복 일정은 몇 번째인지 시각으로 알려 줌
+    static func link(id: String, start: Date?) -> URL? {
+        guard let id = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) else { return nil }
+        var when = ""
+        if let start {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = TimeZone(identifier: "UTC")
+            f.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+            when = f.string(from: start) + "/"
+        }
+        return URL(string: "ical://ekevent/\(when)\(id)?method=show&options=more")
     }
 
     /// 종일 일정, 취소된 일정, 내가 거절한 일정은 뺌
@@ -539,7 +556,7 @@ struct AgendaInputView: View {
         return AgendaRowView(row: r, day: day, time: ClockTime.endText(r.item.start, prefs), timeWidth: timeWidth,
                              left: day != nil ? nil : left > 0 ? Agenda.leftText(left) : L(-left < Agenda.grace ? "지금" : "지남"),
                              past: -left >= Agenda.grace, editing: editing?.item.id == r.id, fresh: fresh == r.id, theme: th, font: f, inset: size * 0.9,
-                             edit: { edit(r.item) }, remove: { agenda.remove(r.id) }, undo: { agenda.undoRemove() })
+                             edit: { edit(r.item) }, open: { if let u = r.item.link { NSWorkspace.shared.open(u) } }, remove: { agenda.remove(r.id) }, undo: { agenda.undoRemove() })
             .frame(height: m.row)
     }
 
@@ -618,6 +635,7 @@ private struct AgendaRowView: View {
     var font: NSFont
     var inset: CGFloat
     var edit: () -> Void
+    var open: () -> Void
     var remove: () -> Void
     var undo: () -> Void
     @State private var hover = false
@@ -647,7 +665,7 @@ private struct AgendaRowView: View {
                     .buttonStyle(.plain).help(L("삭제")).padding(.trailing, -s * 0.4)
                 } else {
                     if let left { Text(left).font(small).foregroundStyle(past ? th.fg : th.date).fixedSize() }
-                    if row.kind == .calendar { F7Icon(name: "calendar", size: s * 0.95).foregroundStyle(th.date).help(L("캘린더")) }
+                    if row.kind == .calendar { F7Icon(name: "calendar", size: s * 0.95).foregroundStyle(hover ? th.fg : th.date) }
                 }
             }
         }
@@ -655,19 +673,28 @@ private struct AgendaRowView: View {
         .opacity(past && row.kind != .removed && !editing && !hover ? 0.5 : 1)
         .padding(.horizontal, inset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 6).fill(th.fg.opacity(editing || fresh ? 0.22 : hover && row.kind == .mine ? 0.12 : 0)).padding(.horizontal, inset * 0.45).padding(.vertical, 1))
+        .background(RoundedRectangle(cornerRadius: 6).fill(th.fg.opacity(editing || fresh ? 0.22 : hover && row.kind != .removed ? 0.12 : 0)).padding(.horizontal, inset * 0.45).padding(.vertical, 1))
         .background(HoverSensor { hover = $0 })
         .contentShape(Rectangle())
-        .onTapGesture { if row.kind == .mine { edit() } }
+        .onTapGesture {
+            switch row.kind {
+            case .mine: edit()
+            case .calendar: open()
+            case .removed: break
+            }
+        }
+        .help(row.kind == .calendar ? L("캘린더에서 열기") : "")
         .contextMenu {
             if row.kind == .mine {
                 Button(L("수정"), action: edit)
                 Button(L("삭제"), action: remove)
             }
+            if row.kind == .calendar { Button(L("캘린더에서 열기"), action: open) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityActions {
             if row.kind == .mine { Button(L("수정"), action: edit); Button(L("삭제"), action: remove) }
+            if row.kind == .calendar { Button(L("캘린더에서 열기"), action: open) }
             if row.kind == .removed { Button(L("되돌리기"), action: undo) }
         }
     }
