@@ -35,6 +35,9 @@ final class Agenda: ObservableObject {
     @Published private(set) var synced: [AgendaItem] = []
     @Published private(set) var calendars: [Source] = []
     @Published private(set) var denied = false
+    /// 방금 지운 일정: 잠깐 동안 되돌릴 수 있음
+    @Published private(set) var removed: AgendaItem?
+    static let undoTime: TimeInterval = 5
 
     private let d = UserDefaults.standard
     private lazy var store = EKEventStore()
@@ -56,16 +59,65 @@ final class Agenda: ObservableObject {
 
     // MARK: 직접 적은 일정
 
-    func add(_ title: String, at start: Date) {
-        manual = (manual + [AgendaItem(id: UUID().uuidString, title: title, start: start)]).sorted { $0.start < $1.start }
+    @discardableResult func add(_ title: String, at start: Date) -> String {
+        let e = AgendaItem(id: UUID().uuidString, title: title, start: start)
+        manual = (manual + [e]).sorted { $0.start < $1.start }
+        save()
+        return e.id
+    }
+    func update(_ id: String, title: String, at start: Date) {
+        guard manual.contains(where: { $0.id == id }) else { return }
+        manual = manual.map { $0.id == id ? AgendaItem(id: id, title: title, start: start) : $0 }.sorted { $0.start < $1.start }
         save()
     }
-    func remove(_ id: String) { manual.removeAll { $0.id == id }; save() }
+    func remove(_ id: String) {
+        guard let e = manual.first(where: { $0.id == id }) else { return }
+        manual.removeAll { $0.id == id }
+        save()
+        removed = e
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.undoTime) { [weak self] in
+            if self?.removed == e { self?.removed = nil }
+        }
+    }
+    func undoRemove() {
+        guard let e = removed else { return }
+        removed = nil
+        manual = (manual + [e]).sorted { $0.start < $1.start }
+        save()
+    }
 
     private func save() { d.set(try? JSONEncoder().encode(manual), forKey: "agenda.manual") }
     private func prune() {
-        let keep = manual.filter { $0.start > Date().addingTimeInterval(-3600) }
+        // 지난 일정도 오늘 것은 목록에서 볼 수 있게 남김
+        let limit = min(Self.calendar.startOfDay(for: Date()), Date().addingTimeInterval(-3600))
+        let keep = manual.filter { $0.start >= limit }
         if keep != manual { manual = keep; save() }
+    }
+
+    /// 시계에 맞춘 시간대의 달력
+    static var calendar: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = Prefs.shared.timeZone
+        return cal
+    }
+
+    // MARK: 오늘 일정 목록
+
+    struct Row: Identifiable, Equatable {
+        enum Kind { case mine, calendar, removed }
+        var item: AgendaItem
+        var kind: Kind
+        var id: String { item.id }
+    }
+
+    /// 오늘 일정(지난 것과 캘린더 일정 포함)과, 직접 적은 그 뒤의 일정
+    func rows(at now: Date = Date()) -> (today: [Row], later: [Row]) {
+        let mine = manual.map { Row(item: $0, kind: .mine) } + (removed.map { [Row(item: $0, kind: .removed)] } ?? [])
+        let cal = Self.calendar
+        func isToday(_ r: Row) -> Bool { cal.isDate(r.item.start, inSameDayAs: now) }
+        let today = (mine + synced.map { Row(item: $0, kind: .calendar) }).filter(isToday)
+        let later = mine.filter { !isToday($0) && $0.item.start > now }
+        return (today.sorted { $0.item.start < $1.item.start }, later.sorted { $0.item.start < $1.item.start })
     }
 
     // MARK: 맥 캘린더
@@ -89,6 +141,7 @@ final class Agenda: ObservableObject {
     func refresh() {
         guard Self.available, Prefs.shared.agendaCalendar, EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return }
         generation += 1
+        let dayStart = Self.calendar.startOfDay(for: Date())
         let gen = generation, hidden = Set(Prefs.shared.agendaHidden), store = self.store
         queue.async { [weak self] in
             let cals = store.calendars(for: .event)
@@ -98,7 +151,7 @@ final class Agenda: ObservableObject {
             var items: [AgendaItem] = []
             if !use.isEmpty {
                 let now = Date()
-                let q = store.predicateForEvents(withStart: now.addingTimeInterval(-Self.grace), end: now.addingTimeInterval(Self.horizon + 600), calendars: use)
+                let q = store.predicateForEvents(withStart: min(dayStart, now.addingTimeInterval(-Self.grace)), end: now.addingTimeInterval(Self.horizon + 600), calendars: use)
                 items = store.events(matching: q).filter(Self.counts).map {
                     AgendaItem(id: "\($0.calendarItemIdentifier)|\($0.startDate.timeIntervalSince1970)", title: $0.title ?? "", start: $0.startDate)
                 }
@@ -155,6 +208,15 @@ final class Agenda: ObservableObject {
                       guessPM: Bool = [.ko, .en].contains(Prefs.shared.uiLang)) -> (title: String, start: Date)? {
         var p = AgendaParser(now: now, timeZone: timeZone, monthFirst: monthFirst, guessPM: guessPM)
         return p.parse(raw)
+    }
+
+    /// 수정할 때 입력란에 넣는 시각. 다시 읽을 수 있는 꼴: "17:30", "12/20 15:00"
+    static func editable(_ date: Date, prefs: Prefs, now: Date = Date()) -> String {
+        let c = calendar.dateComponents([.month, .day, .hour, .minute], from: date)
+        let time = String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+        if calendar.isDate(date, inSameDayAs: now) { return time }
+        let (m, d) = (c.month ?? 1, c.day ?? 1)
+        return (prefs.uiLang.monthFirst ? "\(m)/\(d) " : "\(d)/\(m) ") + time
     }
 
     /// 목록과 미리보기: "오늘 16:00", "내일 09:30", 그 밖에는 날짜
@@ -254,22 +316,33 @@ struct AgendaPopover: View {
 
 // MARK: - 시계 아래 일정 입력란 (시계와 같은 폭의 별도 판)
 
-/// 누르면 키보드 입력만 받고, 쓰던 앱은 앞에 그대로 있음
+/// 입력란에 글을 쓸 때만 키보드를 받고, 쓰던 앱은 앞에 그대로 있음
 final class AgendaInputPanel: ClockPanel {
-    final class Keyboard: ObservableObject { @Published var on = false }
-    let keyboard = Keyboard()
+    final class State: ObservableObject {
+        @Published var keyboard = false
+        @Published var opened = false      // 오늘 일정 목록
+    }
+    let state = State()
+    /// 글 쓰는 자리 (창 좌표). 화살표나 목록을 누를 때는 키보드를 가져가지 않음
+    var writingArea: NSRect = .zero
     /// 앱이 켜지거나 앞으로 나올 때 저절로 키보드를 가져가지 않게, 직접 눌렀을 때만 허용
     private var clicked = false
     override var canBecomeKey: Bool { clicked }
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .leftMouseDown { clicked = true; makeKey() }
+        if event.type == .leftMouseDown, writingArea.contains(event.locationInWindow) { takeKeyboard() }
         super.sendEvent(event)
     }
-    override func becomeKey() { super.becomeKey(); keyboard.on = true }
+    override func becomeKey() { super.becomeKey(); state.keyboard = true }
     override func resignKey() {
         super.resignKey()
         clicked = false
-        keyboard.on = false
+        state.keyboard = false
+    }
+    func takeKeyboard() { clicked = true; makeKey() }
+    /// 수정하려고 불러온 글의 끝에 커서를 둠 (전체 선택이면 한 글자만 쳐도 지워짐)
+    func caretToEnd() {
+        guard let t = firstResponder as? NSTextView else { return }
+        t.setSelectedRange(NSRange(location: (t.string as NSString).length, length: 0))
     }
     /// 키보드를 쓰던 앱에 돌려줌
     func giveBackKeyboard() {
@@ -280,79 +353,237 @@ final class AgendaInputPanel: ClockPanel {
     }
 }
 
+/// 입력란과 목록의 크기. 창 높이를 미리 알 수 있게 줄 높이를 고정함
+struct AgendaListMetrics {
+    static let minWidth: CGFloat = 240  // 시계가 작아도 펼친 목록에서 이름이 보이게
+    static let maxRows: CGFloat = 6.5   // 더 있으면 반쯤 보이는 줄로 스크롤할 수 있음을 알림
+    let size, font, row, head, pad: CGFloat
+    let today: [Agenda.Row], later: [Agenda.Row]
+
+    init(prefs: Prefs, now: Date = Date()) {
+        size = Self.fontSize(prefs)
+        font = max(size * 0.92, 10.5)
+        row = (font * 1.95).rounded()
+        head = (font * 1.6).rounded()
+        pad = (size * 0.4).rounded()
+        (today, later) = Agenda.shared.rows(at: now)
+    }
+    static func fontSize(_ prefs: Prefs) -> CGFloat { min(max(ClockConfig.fittedFontSize(prefs) * 0.27, 11), 22) }
+
+    var content: CGFloat {
+        head + row * CGFloat(max(today.count, 1)) + (later.isEmpty ? 0 : pad + head + row * CGFloat(later.count))
+    }
+    /// 선과 위아래 여백까지
+    var height: CGFloat { 1 + pad * 2 + min(content, head * 2 + pad + row * Self.maxRows) }
+    var smallest: CGFloat { 1 + pad * 2 + head + row }
+}
+
 struct AgendaInputView: View {
     @ObservedObject var prefs: Prefs
-    @ObservedObject var keyboard: AgendaInputPanel.Keyboard
+    @ObservedObject var state: AgendaInputPanel.State
+    @ObservedObject var agenda = Agenda.shared
     var width: CGFloat
-    var done: () -> Void = {}
+    var listLimit: CGFloat = .infinity    // 화면에 남은 자리
+    weak var panel: AgendaInputPanel?
     var resized: () -> Void = {}
     @State private var text = ""
+    @State private var editing: (item: AgendaItem, stamp: String)?
     @State private var note: String?      // 저장됨 · 왜 안 되는지
     @State private var noteID = 0
+    @State private var fresh: String?     // 방금 저장한 줄
     @FocusState private var focused: Bool
 
-    private var size: CGFloat { min(max(ClockConfig.fittedFontSize(prefs) * 0.27, 11), 22) }
+    private var size: CGFloat { AgendaListMetrics.fontSize(prefs) }
+    private var arrowWidth: CGFloat { max(size * 1.7, 22) }
 
     /// 폭에 들어가면 예문, 아니면 짧은 안내
-    private var hint: String {
+    private func hint(_ count: Int) -> String {
         let ex = AgendaEditor.example(prefs), f = Fonts.pretendard(size, weight: .medium)
-        return TextPath.make(ex, font: f).1 <= width - size * 2.2 ? ex : L("일정 적기…")
+        return TextPath.make(ex, font: f).1 <= width - size * 2.2 - arrowWidth - (count > 0 ? size * 1.4 : 0) ? ex : L("일정 적기…")
+    }
+
+    /// 지금 적은 글이 어떤 일정이 되는지. 수정 중에 시각을 건드리지 않았으면 원래 시각 그대로
+    private var parsed: (title: String, start: Date)? {
+        if let e = editing, text.hasPrefix(e.stamp + " ") {
+            let t = text.dropFirst(e.stamp.count).trimmingCharacters(in: .whitespaces)
+            return t.isEmpty ? nil : (t, e.item.start)
+        }
+        return Agenda.parse(text)
     }
     /// 입력 중에는 어떻게 저장될지 미리 보여 줌
     private var message: String? {
         if let note { return note }
-        return Agenda.parse(text).map { "= " + Agenda.when($0.start, prefs: prefs) + "  " + $0.title }
+        return parsed.map { "= " + Agenda.when($0.start, prefs: prefs) + "  " + $0.title }
     }
 
     var body: some View {
         let th = prefs.theme.theme
-        VStack(alignment: .leading, spacing: size * 0.35) {
-            TextField("", text: $text)
-                .labelsHidden().textFieldStyle(.plain)
-                .font(Font(Fonts.pretendard(size, weight: .medium)))
-                .foregroundStyle(th.fg).tint(th.fg)
-                .focused($focused)
-                .onSubmit(add)
-                .onExitCommand { text = ""; note = nil; done() }
-                .accessibilityLabel(L("일정 적기…"))
-                // 기본 안내 글자는 시스템 밝기를 따라가서 테마와 어긋나므로 직접 그림
-                .overlay(alignment: .leading) {
-                    if text.isEmpty {
-                        Text(hint).font(Font(Fonts.pretendard(size, weight: .medium))).foregroundStyle(th.date)
-                            .lineLimit(1).minimumScaleFactor(0.7).allowsHitTesting(false)
-                    }
-                }
-            if let message {
-                Text(message).font(Font(Fonts.pretendard(max(size * 0.8, 10), weight: .medium)))
-                    .foregroundStyle(th.sec).lineLimit(3).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.horizontal, size * 0.9).padding(.vertical, size * 0.55)
+        TimelineView(.everyMinute) { _ in content(AgendaListMetrics(prefs: prefs), th) }
         .frame(width: width, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10).fill(th.bg.opacity(max(prefs.opacity, 0.6)))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(keyboard.on ? th.fg.opacity(0.6) : th.stroke.opacity(th.strokeOpacity)))
-        )
+        .background(plate(th))
         .environment(\.colorScheme, th.isLight ? .light : .dark)
-        .contentShape(Rectangle())
-        .onTapGesture { focused = true }
-        .onChange(of: keyboard.on) { focused = keyboard.on }
+        .onChange(of: state.keyboard) { focused = state.keyboard }
         .onChange(of: text) { if !text.isEmpty { note = nil } }
         .onChange(of: message) { resized() }
+        .onChange(of: state.opened) { resized() }
+        .onChange(of: agenda.manual) {
+            if let e = editing, !agenda.manual.contains(where: { $0.id == e.item.id }) { editing = nil; text = "" }
+        }
     }
 
-    private func add() {
-        if text.trimmingCharacters(in: .whitespaces).isEmpty { done(); return }
-        guard let p = Agenda.parse(text) else {
+    private func content(_ m: AgendaListMetrics, _ th: Theme) -> some View {
+        let now = Date()
+        let left = m.today.filter { $0.kind != .removed && $0.item.start > now }.count
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: size * 0.35) {
+                HStack(spacing: size * 0.3) { field(th, left: left) }
+                if let message {
+                    Text(message).font(Font(Fonts.pretendard(max(size * 0.8, 10), weight: .medium)))
+                        .foregroundStyle(th.sec).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.leading, size * 0.9).padding(.trailing, size * 0.45).padding(.vertical, size * 0.55)
+            if state.opened { list(m, th) }
+        }
+    }
+
+    private func plate(_ th: Theme) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10)
+        let line = state.keyboard ? th.fg.opacity(0.6) : th.stroke.opacity(th.strokeOpacity)
+        return shape.fill(th.bg.opacity(max(prefs.opacity, state.opened ? 0.92 : 0.6))).overlay(shape.strokeBorder(line))
+    }
+
+    // MARK: 입력 줄
+
+    @ViewBuilder private func field(_ th: Theme, left: Int) -> some View {
+        TextField("", text: $text)
+            .labelsHidden().textFieldStyle(.plain)
+            .font(Font(Fonts.pretendard(size, weight: .medium)))
+            .foregroundStyle(th.fg).tint(th.fg)
+            .focused($focused)
+            .onSubmit(save)
+            .onExitCommand(perform: escape)
+            .accessibilityLabel(L("일정 적기…"))
+            // 기본 안내 글자는 시스템 밝기를 따라가서 테마와 어긋나므로 직접 그림
+            .overlay(alignment: .leading) {
+                if text.isEmpty {
+                    Text(hint(left)).font(Font(Fonts.pretendard(size, weight: .medium))).foregroundStyle(th.date)
+                        .lineLimit(1).minimumScaleFactor(0.7).allowsHitTesting(false)
+                }
+            }
+        if left > 0 && !state.opened {
+            Text("\(left)").font(Font(Fonts.pretendard(size * 0.9))).foregroundStyle(th.fg).allowsHitTesting(false)
+        }
+        Button { state.opened.toggle() } label: {
+            F7Icon(name: "chevron_down", size: size * 0.8)
+                .rotationEffect(.degrees(state.opened ? 180 : 0))
+                .foregroundStyle(th.fg)
+                .frame(width: arrowWidth, height: size * 1.25)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(AgendaButtonStyle(tint: th.fg))
+        .help(L(state.opened ? "오늘 일정 닫기" : "오늘 일정 보기"))
+        .accessibilityLabel(L(state.opened ? "오늘 일정 닫기" : "오늘 일정 보기"))
+    }
+
+    // MARK: 목록
+
+    private func list(_ m: AgendaListMetrics, _ th: Theme) -> some View {
+        let f = Fonts.pretendard(m.font, weight: .medium)
+        let now = Date()
+        func w(_ r: Agenda.Row) -> CGFloat { TextPath.make(ClockTime.endText(r.item.start, prefs), font: f).1 }
+        let timeWidth = ((m.today + m.later).map(w).max() ?? 0).rounded(.up) + 1
+        return VStack(spacing: 0) {
+            Rectangle().fill(th.fg.opacity(0.22)).frame(height: 1).padding(.horizontal, size * 0.9)
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        head(L("오늘"), m.today, m, th)
+                        if m.today.isEmpty {
+                            Text(L("오늘 일정이 없습니다")).font(Font(f)).foregroundStyle(th.date).lineLimit(1).minimumScaleFactor(0.7)
+                                .padding(.horizontal, size * 0.9).frame(height: m.row)
+                        }
+                        ForEach(m.today) { row($0, day: nil, m, th, f, timeWidth, now).id($0.id) }
+                        if !m.later.isEmpty {
+                            head(L("이후"), m.later, m, th).padding(.top, m.pad)
+                            ForEach(m.later) { row($0, day: day($0.item.start, now), m, th, f, timeWidth, now).id($0.id) }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, m.pad)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: fresh) { if let fresh { withAnimation { proxy.scrollTo(fresh) } } }
+                .onAppear {   // 지난 일정이 많으면 다음 일정부터 보이게
+                    if m.content > min(m.height, listLimit), let next = m.today.first(where: { $0.item.start > now }) { proxy.scrollTo(next.id, anchor: .center) }
+                }
+            }
+        }
+        .frame(height: min(m.height, listLimit))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func head(_ title: String, _ rows: [Agenda.Row], _ m: AgendaListMetrics, _ th: Theme) -> some View {
+        Text(title + "  \(rows.filter { $0.kind != .removed }.count)")
+            .font(Font(Fonts.pretendard(max(m.font * 0.82, 9.5)))).foregroundStyle(th.date).lineLimit(1)
+            .padding(.horizontal, size * 0.9).frame(height: m.head)
+    }
+
+    private func day(_ d: Date, _ now: Date) -> String {
+        let full = Agenda.when(d, prefs: prefs, now: now)
+        return String(full.dropLast(ClockTime.endText(d, prefs).count)).trimmingCharacters(in: .whitespaces)
+    }
+
+    private func row(_ r: Agenda.Row, day: String?, _ m: AgendaListMetrics, _ th: Theme, _ f: NSFont, _ timeWidth: CGFloat, _ now: Date) -> some View {
+        let left = r.item.start.timeIntervalSince(now)
+        return AgendaRowView(row: r, day: day, time: ClockTime.endText(r.item.start, prefs), timeWidth: timeWidth,
+                             left: day != nil ? nil : left > 0 ? Agenda.leftText(left) : L(-left < Agenda.grace ? "지금" : "지남"),
+                             past: -left >= Agenda.grace, editing: editing?.item.id == r.id, fresh: fresh == r.id, theme: th, font: f, inset: size * 0.9,
+                             edit: { edit(r.item) }, remove: { agenda.remove(r.id) }, undo: { agenda.undoRemove() })
+            .frame(height: m.row)
+    }
+
+    // MARK: 동작
+
+    private func edit(_ e: AgendaItem) {
+        let stamp = Agenda.editable(e.start, prefs: prefs)
+        editing = (e, stamp)
+        note = nil
+        text = stamp + " " + e.title
+        panel?.takeKeyboard()
+        focused = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { panel?.caretToEnd() }
+    }
+
+    /// 쓰던 것을 먼저 지우고, 쓰던 것이 없으면 목록을 닫음
+    private func escape() {
+        if text.isEmpty && editing == nil { state.opened = false }
+        text = ""; note = nil; editing = nil
+        panel?.giveBackKeyboard()
+    }
+
+    private func save() {
+        if text.trimmingCharacters(in: .whitespaces).isEmpty { editing = nil; text = ""; panel?.giveBackKeyboard(); return }
+        guard let p = parsed else {
             show(AgendaParser.repeats(text) ? L("반복 일정은 아직 지원하지 않습니다.") : L("시각과 이름이 모두 필요합니다."), for: 4)
             DispatchQueue.main.async { focused = true }
             return
         }
-        Agenda.shared.add(p.title, at: p.start)
-        prefs.showAgenda = true
+        let id: String
+        if let e = editing {
+            id = e.item.id
+            agenda.update(id, title: p.title, at: p.start)
+        } else {
+            id = agenda.add(p.title, at: p.start)
+            prefs.showAgenda = true
+        }
+        editing = nil
         text = ""
         show("✓ " + Agenda.when(p.start, prefs: prefs) + "  " + p.title, for: 3)
-        done()
+        fresh = id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if fresh == id { fresh = nil } }
+        // 목록을 펼쳐 놓았으면 이어서 적을 수 있게 키보드를 그대로 둠
+        if state.opened { DispatchQueue.main.async { focused = true } } else { panel?.giveBackKeyboard() }
     }
 
     private func show(_ s: String, for t: TimeInterval) {
@@ -361,6 +592,111 @@ struct AgendaInputView: View {
         note = s
         DispatchQueue.main.asyncAfter(deadline: .now() + t) { if noteID == id { note = nil } }
     }
+}
+
+private struct AgendaButtonStyle: ButtonStyle {
+    var tint: Color
+    @State private var hover = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(RoundedRectangle(cornerRadius: 5).fill(tint.opacity(configuration.isPressed ? 0.3 : hover ? 0.18 : 0)))
+            .background(HoverSensor { hover = $0 })
+    }
+}
+
+/// 일정 한 줄. 누르면 수정, 마우스를 올리면 ✕
+private struct AgendaRowView: View {
+    var row: Agenda.Row
+    var day: String?
+    var time: String
+    var timeWidth: CGFloat
+    var left: String?
+    var past: Bool
+    var editing: Bool
+    var fresh: Bool
+    var theme: Theme
+    var font: NSFont
+    var inset: CGFloat
+    var edit: () -> Void
+    var remove: () -> Void
+    var undo: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        let th = theme, s = font.pointSize
+        let small = Font(Fonts.pretendard(max(s * 0.88, 10), weight: .medium))
+        HStack(spacing: s * 0.6) {
+            if row.kind == .removed {
+                Text(String(format: L("‘%@’ 지움"), name)).foregroundStyle(th.date).lineLimit(1)
+                Spacer(minLength: 0)
+                Button(action: undo) {
+                    Text(L("되돌리기")).font(Font(Fonts.pretendard(s))).foregroundStyle(th.fg).fixedSize().frame(maxHeight: .infinity).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                if let day { Text(day).foregroundStyle(th.date).fixedSize() }
+                Text(time).fixedSize().frame(width: timeWidth, alignment: .leading)
+                Text(name).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+                Spacer(minLength: 0)
+                if editing {
+                    Text(L("수정 중")).font(small).fixedSize()
+                } else if row.kind == .mine && hover {
+                    Button(action: remove) {
+                        F7Icon(name: "xmark", size: s * 0.8).frame(width: s * 1.6).frame(maxHeight: .infinity).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help(L("삭제")).padding(.trailing, -s * 0.4)
+                } else {
+                    if let left { Text(left).font(small).foregroundStyle(past ? th.fg : th.date).fixedSize() }
+                    if row.kind == .calendar { F7Icon(name: "calendar", size: s * 0.95).foregroundStyle(th.date).help(L("캘린더")) }
+                }
+            }
+        }
+        .font(Font(font)).foregroundStyle(th.fg)
+        .opacity(past && row.kind != .removed && !editing && !hover ? 0.5 : 1)
+        .padding(.horizontal, inset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 6).fill(th.fg.opacity(editing || fresh ? 0.22 : hover && row.kind == .mine ? 0.12 : 0)).padding(.horizontal, inset * 0.45).padding(.vertical, 1))
+        .background(HoverSensor { hover = $0 })
+        .contentShape(Rectangle())
+        .onTapGesture { if row.kind == .mine { edit() } }
+        .contextMenu {
+            if row.kind == .mine {
+                Button(L("수정"), action: edit)
+                Button(L("삭제"), action: remove)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityActions {
+            if row.kind == .mine { Button(L("수정"), action: edit); Button(L("삭제"), action: remove) }
+            if row.kind == .removed { Button(L("되돌리기"), action: undo) }
+        }
+    }
+
+    private var name: String {
+        let t = Agenda.clean(row.item.title)
+        return t.isEmpty ? L("제목 없는 일정") : t
+    }
+}
+
+/// 이 앱이 앞에 있지 않아도 마우스가 올라온 것을 앎 (SwiftUI 의 onHover 는 활성 창에 기댐)
+struct HoverSensor: NSViewRepresentable {
+    var changed: (Bool) -> Void
+    final class Sensor: NSView {
+        var changed: (Bool) -> Void = { _ in }
+        private var area: NSTrackingArea?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let area { removeTrackingArea(area) }
+            let a = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+            addTrackingArea(a)
+            area = a
+        }
+        override func mouseEntered(with event: NSEvent) { changed(true) }
+        override func mouseExited(with event: NSEvent) { changed(false) }
+    }
+    func makeNSView(context: Context) -> Sensor { let v = Sensor(); v.changed = changed; return v }
+    func updateNSView(_ v: Sensor, context: Context) { v.changed = changed }
 }
 
 final class AgendaInputHostingView: NSHostingView<AgendaInputView> {

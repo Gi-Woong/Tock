@@ -506,12 +506,15 @@ final class ClockWindowController {
         TimerEngine.shared.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.resize(); self?.positionToolbar() }
         }.store(in: &bag)
-        Agenda.shared.objectWillChange.sink { [weak self] in DispatchQueue.main.async { self?.resize() } }.store(in: &bag)
+        Agenda.shared.objectWillChange.sink { [weak self] in DispatchQueue.main.async { self?.resize(); self?.positionToolbar() } }.store(in: &bag)
         state.objectWillChange.sink { [weak self] in DispatchQueue.main.async { self?.resize(); self?.updateIsland() } }.store(in: &bag)
 
         // 날짜가 바뀌면 글자 길이도 달라지므로 창 크기를 맞춤 (크기가 같으면 아무 일도 하지 않음)
         Timer.publish(every: 30, on: .main, in: .common).autoconnect()
-            .sink { [weak self] _ in self?.resize() }.store(in: &bag)
+            .sink { [weak self] _ in
+                self?.resize()
+                if self?.inputPanel.state.opened == true { self?.positionToolbar() }
+            }.store(in: &bag)
 
         // 시계 밖을 클릭하면 활성(신호등) 해제
         if let m = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
@@ -636,8 +639,8 @@ final class ClockWindowController {
         if !lapsPanel.isVisible { lapsPanel.orderFrontRegardless() }
     }
 
-    private func agendaInputView(width: CGFloat) -> AgendaInputView {
-        AgendaInputView(prefs: prefs, keyboard: inputPanel.keyboard, width: width, done: { [weak self] in self?.inputPanel.giveBackKeyboard() },
+    private func agendaInputView(width: CGFloat, listLimit: CGFloat = .infinity) -> AgendaInputView {
+        AgendaInputView(prefs: prefs, state: inputPanel.state, width: width, listLimit: listLimit, panel: inputPanel,
                         resized: { [weak self] in DispatchQueue.main.async { self?.positionToolbar() } })
     }
 
@@ -649,16 +652,36 @@ final class ClockWindowController {
             return
         }
         let f = panel.frame, gap = AccessoryRow.gap
-        if inputView.rootView.width != f.width { inputView.rootView = agendaInputView(width: f.width) }
-        let h = inputView.fittingSize.height
-        var y = f.minY - gap - h
+        let oldLimit = inputView.rootView.listLimit
+        let width = inputPanel.state.opened ? max(f.width, AgendaListMetrics.minWidth) : f.width
+        if inputView.rootView.width != width { inputView.rootView = agendaInputView(width: width, listLimit: oldLimit) }
+        // 펼친 목록은 남은 자리에 맞춰 줄이고(안에서 스크롤), 입력 줄은 항상 다 보이게
+        let m = AgendaListMetrics(prefs: prefs), opened = inputPanel.state.opened
+        var h = inputView.fittingSize.height
+        let base = h - (opened ? min(m.height, oldLimit) : 0)
+        var x = f.minX, y = f.minY - gap - h
         if let vf = panel.screen?.visibleFrame {
+            if f.minX + width > vf.maxX { x = max(f.maxX - width, vf.minX) }   // 오른쪽에 붙은 시계는 오른쪽 끝을 맞춤
             let above = AccessoryRow.fitsAbove(f, vf)
-            let room = f.minY - vf.minY - (above ? 0 : AccessoryRow.height + gap * 2)
-            if h + gap > room && above { y = f.maxY + gap * 2 + AccessoryRow.height }
+            let roomBelow = f.minY - gap - vf.minY - (above ? 0 : AccessoryRow.height + gap * 2)
+            let aboveY = f.maxY + gap * 2 + AccessoryRow.height
+            let roomAbove = above ? vf.maxY - aboveY : 0
+            let want = base + (opened ? m.height : 0)
+            let below = want <= roomBelow || (roomAbove < base) || (opened && want > roomAbove && roomBelow >= roomAbove)
+            if opened {
+                let limit = max((below ? roomBelow : roomAbove) - base, m.smallest).rounded(.down)
+                let use = limit >= m.height ? .infinity : limit
+                if use != oldLimit {
+                    inputView.rootView = agendaInputView(width: width, listLimit: use)
+                }
+                h = base + min(m.height, use)
+            }
+            y = below ? f.minY - gap - h : aboveY
             y = min(max(y, vf.minY), vf.maxY - h)
         }
-        inputPanel.setFrame(NSRect(x: f.minX, y: y, width: f.width, height: h), display: true)
+        let arrow = max(m.size * 1.7, 22) + m.size * 0.6
+        inputPanel.writingArea = NSRect(x: 0, y: h - base, width: width - arrow, height: base)
+        inputPanel.setFrame(NSRect(x: x, y: y, width: width, height: h), display: true)
         if !inputPanel.isVisible { inputPanel.orderFrontRegardless() }
     }
 
