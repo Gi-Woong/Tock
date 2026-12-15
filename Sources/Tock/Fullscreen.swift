@@ -95,6 +95,7 @@ final class FullscreenState: ObservableObject {
 struct FullscreenView: View {
     @ObservedObject var prefs: Prefs
     @ObservedObject var state: FullscreenState
+    @ObservedObject var agenda = Agenda.shared
     var exit: () -> Void
 
     var body: some View {

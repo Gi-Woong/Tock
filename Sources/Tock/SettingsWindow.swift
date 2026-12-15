@@ -20,6 +20,7 @@ final class SettingsWindowController: NSWindowController {
         add(RegionSettings(prefs: prefs), { L("언어 및 지역") }, F7.tabImage("globe"))
         add(AppearanceSettings(prefs: prefs), { L("외관") }, F7.tabImage("paintbrush"))
         add(TimerSettings(prefs: prefs), { L("타이머") }, F7.tabImage("timer"))
+        add(AgendaSettings(prefs: prefs), { L("일정") }, F7.tabImage("calendar"))
         add(ShortcutSettings(prefs: prefs), { L("단축키") }, F7.tabImage("keyboard"))
         add(AboutView(prefs: prefs), { L("정보") }, F7.tabImage("info_circle"))
         langWatch = prefs.$appLang.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.relabel() }

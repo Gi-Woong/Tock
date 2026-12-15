@@ -210,6 +210,12 @@ final class Prefs: ObservableObject {
     /// 스톱워치 1/100초
     @Published var stopwatchCentis: Bool = load("stopwatchCentis", true) { didSet { d.set(stopwatchCentis, forKey: "stopwatchCentis") } }
     @Published var lapsVisible: Bool = load("lapsVisible", true) { didSet { d.set(lapsVisible, forKey: "lapsVisible") } }
+    // MARK: 일정
+    @Published var showAgenda: Bool = load("showAgenda", false) { didSet { d.set(showAgenda, forKey: "showAgenda") } }
+    @Published var agendaCalendar: Bool = load("agendaCalendar", false) { didSet { d.set(agendaCalendar, forKey: "agendaCalendar") } }
+    /// 표시하지 않을 캘린더
+    @Published var agendaHidden: [String] = load("agendaHidden", []) { didSet { d.set(agendaHidden, forKey: "agendaHidden") } }
+
     /// 메뉴 막대 아이콘 옆에 남은 시간
     @Published var menuBarRemaining: Bool = load("menuBarRemaining", true) { didSet { d.set(menuBarRemaining, forKey: "menuBarRemaining") } }
 
@@ -253,6 +259,7 @@ struct ClockTime {
     var dim: Double = 1               // 숫자 밝기 (일시정지 깜빡임 · 초과)
     var flash = false                 // 끝남: 판 전체 깜빡임
     var pulse = false                 // 미리 알림: 테두리 한 번
+    var agenda: AgendaLine? = nil     // 다음 일정 (시계 모드)
     var hasLabelRow: Bool { !dateText.isEmpty || extraText != nil }
 
     init(date: Date, prefs: Prefs, reduceMotion: Bool) {
@@ -289,6 +296,7 @@ struct ClockTime {
         let eng = TimerEngine.shared
         switch prefs.mode {
         case .clock:
+            agenda = Agenda.shared.line(at: date, prefs: prefs)
             // 시계로 돌아와도 재던 시간은 아래 줄 뒤에 작게
             if eng.timerActive {
                 extraIcon = "timer"

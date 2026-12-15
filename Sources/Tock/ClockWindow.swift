@@ -19,6 +19,7 @@ struct ClockRootView: View {
     @ObservedObject var prefs: Prefs
     @ObservedObject var state: PanelState
     @ObservedObject var engine = TimerEngine.shared
+    @ObservedObject var agenda = Agenda.shared
     var onRed: () -> Void
     var onYellow: () -> Void
     var onGreen: () -> Void
@@ -498,6 +499,7 @@ final class ClockWindowController {
         TimerEngine.shared.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.resize(); self?.positionToolbar() }
         }.store(in: &bag)
+        Agenda.shared.objectWillChange.sink { [weak self] in DispatchQueue.main.async { self?.resize() } }.store(in: &bag)
         state.objectWillChange.sink { [weak self] in DispatchQueue.main.async { self?.resize(); self?.updateIsland() } }.store(in: &bag)
 
         // 날짜가 바뀌면 글자 길이도 달라지므로 창 크기를 맞춤 (크기가 같으면 아무 일도 하지 않음)
@@ -568,11 +570,19 @@ final class ClockWindowController {
     }
 
     func showTimerSetup() {
-        popover?.close()
         if prefs.mode != .timer { prefs.mode = .timer }
+        present(TimerSetupView(prefs: prefs, close: { [weak self] in self?.popover?.close() }))
+    }
+
+    func showAgendaEditor() {
+        present(AgendaPopover(prefs: prefs, close: { [weak self] in self?.popover?.close() }))
+    }
+
+    private func present<V: View>(_ view: V) {
+        popover?.close()
         let pop = NSPopover()
         pop.behavior = .transient
-        pop.contentViewController = NSHostingController(rootView: TimerSetupView(prefs: prefs, close: { [weak self] in self?.popover?.close() }))
+        pop.contentViewController = NSHostingController(rootView: view)
         popover = pop
         NSApp.activate(ignoringOtherApps: true)
         if !panel.isVisible { app?.showClock() }

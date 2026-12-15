@@ -49,6 +49,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>다음 일정을 시계에 표시하려고 캘린더를 읽습니다. Tock reads your calendar to show the next event on the clock.</string>
   <key>ATSApplicationFontsPath</key><string>Fonts</string>
 </dict>
 </plist>

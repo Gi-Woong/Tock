@@ -63,6 +63,7 @@ final class AppController: NSObject, NSMenuDelegate {
         HotKeys.register(id: 7, keyCode: kVK_ANSI_G) { [weak self] in self?.startPause() }
         HotKeys.register(id: 8, keyCode: kVK_ANSI_E) { [weak self] in self?.lapResetDismiss() }
         setupTimerAlerts()
+        Agenda.shared.start()
 
         if !prefs.onboarded { showOnboarding() }
         // `open Tock.app --args --fullscreen` 로 전체화면 시계로 바로 시작
@@ -174,6 +175,8 @@ final class AppController: NSObject, NSMenuDelegate {
         m.addItem(submenu(L("날짜 언어"), [(L("앱 언어와 같게"), "app", prefs.dateLang == "app")] + AppLang.allCases.map { ($0.nativeName, $0.rawValue, prefs.dateLang == $0.rawValue) }, #selector(setDateLang(_:))))
         m.addItem(submenu(L("시간대"), [(L("시스템 설정 따름"), "", prefs.zone == nil)] + WorldZone.sorted.map { ($0.label(prefs.uiLang), $0.id, prefs.timeZoneID == $0.id) }, #selector(setTimeZone(_:))))
         m.addItem(submenu(L("앱 언어"), [(L("시스템 설정 따름"), "system", prefs.appLang == "system")] + AppLang.allCases.map { ($0.nativeName, $0.rawValue, prefs.appLang == $0.rawValue) }, #selector(setAppLang(_:))))
+        m.addItem(toggle(L("다음 일정"), prefs.showAgenda, nil, #selector(tAgenda)))
+        m.addItem(item(L("일정 적기…"), nil, #selector(writeAgenda)))
         m.addItem(toggle(L("하루 진행률"), prefs.progress, "p", #selector(tProgress)))
         m.addItem(toggle(L("콜론 깜빡임"), prefs.blinkColon, nil, #selector(tBlink)))
         m.addItem(toggle(L("12시간제 (AM/PM)"), prefs.hourMode == .h12, nil, #selector(tHourMode)))
@@ -274,6 +277,8 @@ final class AppController: NSObject, NSMenuDelegate {
     @objc func setGhost(_ s: NSMenuItem) { if let v = s.representedObject as? String, let x = Double(v) { prefs.ghostScale = x } }
     @objc func setSpacing(_ s: NSMenuItem) { if let v = s.representedObject as? String, let x = Double(v) { prefs.letterSpacing = x } }
     @objc func tDate() { prefs.showDate.toggle() }
+    @objc func tAgenda() { prefs.showAgenda.toggle() }
+    @objc func writeAgenda() { clock.showAgendaEditor() }
     @objc func tProgress() { prefs.progress.toggle() }
     @objc func tBlink() { prefs.blinkColon.toggle() }
     @objc func tHourMode() { prefs.hourMode = prefs.hourMode == .h12 ? .h24 : .h12 }
@@ -285,7 +290,7 @@ final class AppController: NSObject, NSMenuDelegate {
     @objc func resetPosition() { clock.resetPosition() }
 
     @objc func openSettingsMenu() { openSettings(tab: 0) }
-    @objc func openAbout() { openSettings(tab: 5) }
+    @objc func openAbout() { openSettings(tab: 6) }
     func openSettings(tab: Int) {
         if settings == nil { settings = SettingsWindowController(prefs: prefs, app: self) }
         settings?.show(tab: tab)

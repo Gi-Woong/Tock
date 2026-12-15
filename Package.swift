@@ -8,7 +8,7 @@ let package = Package(
         .executableTarget(
             name: "Tock",
             path: "Sources/Tock",
-            linkerSettings: [.linkedFramework("Carbon"), .linkedFramework("ServiceManagement")]
+            linkerSettings: [.linkedFramework("Carbon"), .linkedFramework("EventKit"), .linkedFramework("ServiceManagement")]
         )
     ]
 )

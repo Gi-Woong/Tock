@@ -193,6 +193,10 @@ struct ClockLayout {
     let fs, h, hs, px, py, ampmW, dayW, hmW, secW, dateH, dateW, dateSegH, progH, top, width, height, radius: CGFloat
     /// 아래 줄: 앞 아이콘 칸 폭, 본문 폭, 뒤(아이콘+글자) 시작 위치
     let iconW, labelW, extraX: CGFloat
+    /// 다음 일정 줄: 높이(위 간격 포함), 폭에 맞춘 글자
+    let agendaH, agendaLine: CGFloat
+    let agendaText: [String]
+    let agendaFont: NSFont?
 
     init(_ c: ClockConfig, time: ClockTime, active: Bool) {
         fs = c.fontSize
@@ -246,8 +250,17 @@ struct ClockLayout {
         top = 0   // 신호등은 시계 위 별도 캡슐(아일랜드)에 표시
         var w = px * 2 + ampmW + dayW + hmW + (time.smallText != nil ? h * 0.22 + secW : 0)
         w = max(w, px * 2 + dateW)
+        if let a = time.agenda {
+            // 시계 폭은 그대로 두고 글자를 맞춤. 짧은 제목도 못 들어갈 때만 넓어짐
+            let size = max(fs * 0.27, 9)
+            let t = AgendaText.fit(a, size: size, width: w - px * 2)
+            agendaText = t.lines; agendaFont = t.font
+            agendaLine = t.font.pointSize * 1.35
+            agendaH = size * 0.74 + max(fs * 0.24, 7) + agendaLine * CGFloat(t.lines.count - 1)
+            w = max(w, px * 2 + t.width)
+        } else { agendaText = []; agendaFont = nil; agendaH = 0; agendaLine = 0 }
         width = ceil(w)
-        height = ceil(top + py * 2 + h + dateH + progH)
+        height = ceil(top + py * 2 + h + dateH + agendaH + progH)
         radius = max(0.28 * h, 8)
     }
 }
@@ -405,6 +418,18 @@ struct ClockCanvas: View {
                     text(ex, at: ex0, color: ec)
                 }
                 by += L.dateH
+            }
+
+            // 다음 일정
+            if let font = L.agendaFont {
+                var path = Path()
+                for (i, t) in L.agendaText.enumerated() {
+                    path.addPath(Path(TextPath.make(t, font: font).0).offsetBy(dx: L.px, dy: by + L.agendaH - L.agendaLine * CGFloat(L.agendaText.count - 1 - i)))
+                }
+                let c = (digital && th.glow ? th.fg : th.date).opacity(digital && th.glow ? 0.9 : 1)
+                if digital { glow(&ctx, path, c, radius: font.pointSize * 0.05) }
+                ctx.fill(path, with: .color(c))
+                by += L.agendaH
             }
 
             // 막대: 시계 = 하루 진행률, 타이머 = 남은 시간
