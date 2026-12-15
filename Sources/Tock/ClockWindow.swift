@@ -145,7 +145,7 @@ struct HoverToolbar: View {
                 btn(engine.swRunning ? "flag_fill" : "arrow_counterclockwise", on: false,
                     help: (engine.swRunning ? "LAP" : L("초기화")) + " (⌥⌘E)", size: 14) { engine.swLapReset() }
             }
-            btn(prefs.locked ? "pin_fill" : "pin", on: prefs.locked, help: L("위치 고정 (클릭 통과)") + " (⌥⌘L)") { prefs.locked.toggle() }
+            btn(prefs.locked ? "lock_fill" : "lock", on: prefs.locked, help: L("위치 고정 (클릭 통과)") + " (⌥⌘L)") { prefs.locked.toggle() }
             btn("gear_alt", on: false, help: L("설정")) { openSettings() }
             btn("xmark", on: false, help: L("시계 숨기기") + " (⌥⌘T)", size: 13) { hide() }
         }
@@ -443,6 +443,8 @@ final class ClockWindowController {
     let toolbarPanel = ClockPanel()
     let islandPanel = ClockPanel()
     let lapsPanel = ClockPanel()
+    let lockPanel = ClockPanel()
+    private(set) var lockBadge: LockBadge!
     private var lapsView: LapsHostingView!
     private let lapsScroll = LapsScroll()
     private var overLaps = false
@@ -502,6 +504,13 @@ final class ClockWindowController {
         inputView.controller = self
         inputPanel.contentView = inputView
 
+        lockBadge = LockBadge { [weak prefs] in prefs?.locked = false }
+        lockPanel.contentView = lockBadge
+        lockPanel.hasShadow = false
+        lockPanel.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
+        lockPanel.ignoresMouseEvents = false   // 투명한 부분도 클릭을 받게
+        lockPanel.allowsToolTipsWhenApplicationIsInactive = true
+
         prefs.objectWillChange.sink { [weak self] in DispatchQueue.main.async { self?.apply() } }.store(in: &bag)
         TimerEngine.shared.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.resize(); self?.positionToolbar() }
@@ -545,7 +554,7 @@ final class ClockWindowController {
         var behavior: NSWindow.CollectionBehavior = [.fullScreenAuxiliary, .ignoresCycle]
         behavior.insert(prefs.allSpaces ? .canJoinAllSpaces : .moveToActiveSpace)
         if prefs.allSpaces { behavior.insert(.stationary) }
-        for p in [panel, toolbarPanel, islandPanel, lapsPanel, inputPanel] {
+        for p in [panel, toolbarPanel, islandPanel, lapsPanel, inputPanel, lockPanel] {
             p.collectionBehavior = behavior
             p.sharingType = prefs.hideInScreenShare ? .none : .readOnly
         }
@@ -561,6 +570,23 @@ final class ClockWindowController {
         }
         updateIsland()
         updateLaps()
+    }
+
+    /// 잠근 동안 시계 오른쪽 위에 자물쇠
+    private func updateLock() {
+        guard prefs.locked, panel.isVisible else {
+            if lockPanel.isVisible { lockPanel.orderOut(nil); lockBadge.reset() }
+            return
+        }
+        let f = panel.frame, fs = CGFloat(prefs.fontSize)
+        lockBadge.iconSize = min(max(fs * 0.22, 8), 16)
+        lockBadge.inset = min(max(fs * 0.12, 3), 9)
+        lockBadge.color = NSColor(prefs.theme.theme.fg)
+        lockBadge.toolTip = L("두 번 클릭하면 잠금 해제")
+        lockBadge.setAccessibilityLabel(L("두 번 클릭하면 잠금 해제"))
+        let side = min(max(lockBadge.iconSize + lockBadge.inset * 2, 20), f.height)
+        lockPanel.setFrame(NSRect(x: f.maxX - side, y: f.maxY - side, width: side, height: side), display: true)
+        if !lockPanel.isVisible { lockPanel.orderFrontRegardless() }
     }
 
     // MARK: 모드 · 타이머
@@ -836,6 +862,7 @@ final class ClockWindowController {
 
     /// 캡슐과 툴바를 같은 줄에 놓음. 한쪽만 보일 때도 자리가 바뀌지 않도록 항상 함께 계산한다.
     func positionToolbar() {
+        updateLock()
         updateLaps()
         updateInput()
         let bottom = [lapsPanel, inputPanel].first { $0.isVisible && $0.frame.maxY <= panel.frame.minY }?.frame.minY
