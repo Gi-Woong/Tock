@@ -212,6 +212,8 @@ final class Prefs: ObservableObject {
     @Published var lapsVisible: Bool = load("lapsVisible", true) { didSet { d.set(lapsVisible, forKey: "lapsVisible") } }
     // MARK: 일정
     @Published var showAgenda: Bool = load("showAgenda", false) { didSet { d.set(showAgenda, forKey: "showAgenda") } }
+    /// 시계 바로 아래 일정 입력란 (시계 모드)
+    @Published var agendaInput: Bool = load("agendaInput", true) { didSet { d.set(agendaInput, forKey: "agendaInput") } }
     @Published var agendaCalendar: Bool = load("agendaCalendar", false) { didSet { d.set(agendaCalendar, forKey: "agendaCalendar") } }
     /// 표시하지 않을 캘린더
     @Published var agendaHidden: [String] = load("agendaHidden", []) { didSet { d.set(agendaHidden, forKey: "agendaHidden") } }

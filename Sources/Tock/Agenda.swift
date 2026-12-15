@@ -209,13 +209,13 @@ struct AgendaEditor: View {
     @State private var text = ""
     @FocusState private var focused: Bool
 
-    private var example: String { [.ko, .en].contains(prefs.uiLang) ? L("예: 내일 오후 3시에 민수랑 회의") : prefs.uiLang.monthFirst ? L("예: 16:00 세미나, 12/20 9:30 회의") : L("예: 16:00 세미나, 20/12 9:30 회의") }
+    static func example(_ prefs: Prefs) -> String { [.ko, .en].contains(prefs.uiLang) ? L("예: 내일 오후 3시에 민수랑 회의") : prefs.uiLang.monthFirst ? L("예: 16:00 세미나, 12/20 9:30 회의") : L("예: 16:00 세미나, 20/12 9:30 회의") }
 
     var body: some View {
         let parsed = Agenda.parse(text)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                TextField("", text: $text, prompt: Text(example))
+                TextField("", text: $text, prompt: Text(Self.example(prefs)))
                     .labelsHidden().textFieldStyle(.roundedBorder).focused($focused).onSubmit(add)
                 Button(L("추가"), action: add).disabled(parsed == nil)
             }
@@ -252,6 +252,132 @@ struct AgendaPopover: View {
     }
 }
 
+// MARK: - 시계 아래 일정 입력란 (시계와 같은 폭의 별도 판)
+
+/// 누르면 키보드 입력만 받고, 쓰던 앱은 앞에 그대로 있음
+final class AgendaInputPanel: ClockPanel {
+    final class Keyboard: ObservableObject { @Published var on = false }
+    let keyboard = Keyboard()
+    /// 앱이 켜지거나 앞으로 나올 때 저절로 키보드를 가져가지 않게, 직접 눌렀을 때만 허용
+    private var clicked = false
+    override var canBecomeKey: Bool { clicked }
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown { clicked = true; makeKey() }
+        super.sendEvent(event)
+    }
+    override func becomeKey() { super.becomeKey(); keyboard.on = true }
+    override func resignKey() {
+        super.resignKey()
+        clicked = false
+        keyboard.on = false
+    }
+    /// 키보드를 쓰던 앱에 돌려줌
+    func giveBackKeyboard() {
+        guard isKeyWindow else { return }
+        makeFirstResponder(nil)
+        orderOut(nil)
+        orderFrontRegardless()
+    }
+}
+
+struct AgendaInputView: View {
+    @ObservedObject var prefs: Prefs
+    @ObservedObject var keyboard: AgendaInputPanel.Keyboard
+    var width: CGFloat
+    var done: () -> Void = {}
+    var resized: () -> Void = {}
+    @State private var text = ""
+    @State private var note: String?      // 저장됨 · 왜 안 되는지
+    @State private var noteID = 0
+    @FocusState private var focused: Bool
+
+    private var size: CGFloat { min(max(ClockConfig.fittedFontSize(prefs) * 0.27, 11), 22) }
+
+    /// 폭에 들어가면 예문, 아니면 짧은 안내
+    private var hint: String {
+        let ex = AgendaEditor.example(prefs), f = Fonts.pretendard(size, weight: .medium)
+        return TextPath.make(ex, font: f).1 <= width - size * 2.2 ? ex : L("일정 적기…")
+    }
+    /// 입력 중에는 어떻게 저장될지 미리 보여 줌
+    private var message: String? {
+        if let note { return note }
+        return Agenda.parse(text).map { "= " + Agenda.when($0.start, prefs: prefs) + "  " + $0.title }
+    }
+
+    var body: some View {
+        let th = prefs.theme.theme
+        VStack(alignment: .leading, spacing: size * 0.35) {
+            TextField("", text: $text)
+                .labelsHidden().textFieldStyle(.plain)
+                .font(Font(Fonts.pretendard(size, weight: .medium)))
+                .foregroundStyle(th.fg).tint(th.fg)
+                .focused($focused)
+                .onSubmit(add)
+                .onExitCommand { text = ""; note = nil; done() }
+                .accessibilityLabel(L("일정 적기…"))
+                // 기본 안내 글자는 시스템 밝기를 따라가서 테마와 어긋나므로 직접 그림
+                .overlay(alignment: .leading) {
+                    if text.isEmpty {
+                        Text(hint).font(Font(Fonts.pretendard(size, weight: .medium))).foregroundStyle(th.date)
+                            .lineLimit(1).minimumScaleFactor(0.7).allowsHitTesting(false)
+                    }
+                }
+            if let message {
+                Text(message).font(Font(Fonts.pretendard(max(size * 0.8, 10), weight: .medium)))
+                    .foregroundStyle(th.sec).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, size * 0.9).padding(.vertical, size * 0.55)
+        .frame(width: width, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 10).fill(th.bg.opacity(max(prefs.opacity, 0.6)))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(keyboard.on ? th.fg.opacity(0.6) : th.stroke.opacity(th.strokeOpacity)))
+        )
+        .environment(\.colorScheme, th.isLight ? .light : .dark)
+        .contentShape(Rectangle())
+        .onTapGesture { focused = true }
+        .onChange(of: keyboard.on) { focused = keyboard.on }
+        .onChange(of: text) { if !text.isEmpty { note = nil } }
+        .onChange(of: message) { resized() }
+    }
+
+    private func add() {
+        if text.trimmingCharacters(in: .whitespaces).isEmpty { done(); return }
+        guard let p = Agenda.parse(text) else {
+            show(AgendaParser.repeats(text) ? L("반복 일정은 아직 지원하지 않습니다.") : L("시각과 이름이 모두 필요합니다."), for: 4)
+            DispatchQueue.main.async { focused = true }
+            return
+        }
+        Agenda.shared.add(p.title, at: p.start)
+        prefs.showAgenda = true
+        text = ""
+        show("✓ " + Agenda.when(p.start, prefs: prefs) + "  " + p.title, for: 3)
+        done()
+    }
+
+    private func show(_ s: String, for t: TimeInterval) {
+        noteID += 1
+        let id = noteID
+        note = s
+        DispatchQueue.main.asyncAfter(deadline: .now() + t) { if noteID == id { note = nil } }
+    }
+}
+
+final class AgendaInputHostingView: NSHostingView<AgendaInputView> {
+    weak var controller: ClockWindowController?
+    private var tracking: NSTrackingArea?
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let t = tracking { removeTrackingArea(t) }
+        let t = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(t)
+        tracking = t
+    }
+    override func mouseEntered(with event: NSEvent) { controller?.setHover(input: true) }
+    override func mouseExited(with event: NSEvent) { controller?.setHover(input: false) }
+}
+
 // MARK: - 설정 › 일정
 
 struct AgendaSettings: View {
@@ -262,6 +388,7 @@ struct AgendaSettings: View {
         Form {
             Section {
                 Toggle(L("시계에 다음 일정 표시"), isOn: $prefs.showAgenda)
+                Toggle(L("시계 아래 일정 입력란"), isOn: $prefs.agendaInput)
             } footer: {
                 SettingsFooter(L("24시간 안에 시작하는 가장 가까운 일정 하나를 시계 아래에 표시합니다."))
             }

@@ -354,6 +354,7 @@ enum L10n {
         // 일정
         "일정": ["Events", "予定", "日程", "行程", "Eventos", "Événements", "Termine", "Eventi", "Eventos", "События", "कार्यक्रम", "กิจกรรม"],
         "다음 일정": ["Next Event", "次の予定", "下一个日程", "下一個行程", "Próximo evento", "Prochain événement", "Nächster Termin", "Prossimo evento", "Próximo evento", "Следующее событие", "अगला कार्यक्रम", "กิจกรรมถัดไป"],
+        "시계 아래 일정 입력란": ["Event Field Below Clock", "時計の下に予定入力欄", "时钟下方的日程输入栏", "時鐘下方的行程輸入欄", "Campo de evento bajo el reloj", "Champ d’événement sous l’horloge", "Terminfeld unter der Uhr", "Campo evento sotto l’orologio", "Campo de evento abaixo do relógio", "Поле события под часами", "घड़ी के नीचे कार्यक्रम फ़ील्ड", "ช่องเพิ่มกิจกรรมใต้นาฬิกา"],
         "일정 적기…": ["Add Event…", "予定を書く…", "写日程…", "寫行程…", "Añadir evento…", "Ajouter un événement…", "Termin eintragen …", "Aggiungi evento…", "Adicionar evento…", "Добавить событие…", "कार्यक्रम जोड़ें…", "เพิ่มกิจกรรม…"],
         "다음": ["Next", "次", "下一个", "下一個", "Próximo", "Ensuite", "Nächster", "Prossimo", "Próximo", "Далее", "अगला", "ถัดไป"],
         "지금": ["Now", "今", "现在", "現在", "Ahora", "Maintenant", "Jetzt", "Adesso", "Agora", "Сейчас", "अभी", "ตอนนี้"],

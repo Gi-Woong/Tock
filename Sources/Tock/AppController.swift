@@ -176,6 +176,7 @@ final class AppController: NSObject, NSMenuDelegate {
         m.addItem(submenu(L("시간대"), [(L("시스템 설정 따름"), "", prefs.zone == nil)] + WorldZone.sorted.map { ($0.label(prefs.uiLang), $0.id, prefs.timeZoneID == $0.id) }, #selector(setTimeZone(_:))))
         m.addItem(submenu(L("앱 언어"), [(L("시스템 설정 따름"), "system", prefs.appLang == "system")] + AppLang.allCases.map { ($0.nativeName, $0.rawValue, prefs.appLang == $0.rawValue) }, #selector(setAppLang(_:))))
         m.addItem(toggle(L("다음 일정"), prefs.showAgenda, nil, #selector(tAgenda)))
+        m.addItem(toggle(L("시계 아래 일정 입력란"), prefs.agendaInput, nil, #selector(tAgendaInput)))
         m.addItem(item(L("일정 적기…"), nil, #selector(writeAgenda)))
         m.addItem(toggle(L("하루 진행률"), prefs.progress, "p", #selector(tProgress)))
         m.addItem(toggle(L("콜론 깜빡임"), prefs.blinkColon, nil, #selector(tBlink)))
@@ -278,6 +279,7 @@ final class AppController: NSObject, NSMenuDelegate {
     @objc func setSpacing(_ s: NSMenuItem) { if let v = s.representedObject as? String, let x = Double(v) { prefs.letterSpacing = x } }
     @objc func tDate() { prefs.showDate.toggle() }
     @objc func tAgenda() { prefs.showAgenda.toggle() }
+    @objc func tAgendaInput() { prefs.agendaInput.toggle() }
     @objc func writeAgenda() { clock.showAgendaEditor() }
     @objc func tProgress() { prefs.progress.toggle() }
     @objc func tBlink() { prefs.blinkColon.toggle() }

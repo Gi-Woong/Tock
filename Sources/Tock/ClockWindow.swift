@@ -172,7 +172,7 @@ struct HoverToolbar: View {
 
 // MARK: - 창
 
-final class ClockPanel: NSPanel {
+class ClockPanel: NSPanel {
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 200, height: 60),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -446,6 +446,9 @@ final class ClockWindowController {
     private var lapsView: LapsHostingView!
     private let lapsScroll = LapsScroll()
     private var overLaps = false
+    let inputPanel = AgendaInputPanel()
+    private var inputView: AgendaInputHostingView!
+    private var overInput = false
     private var popover: NSPopover?
     private let islandState = IslandState()
     private var islandView: IslandHostingView!
@@ -495,6 +498,10 @@ final class ClockWindowController {
         lapsPanel.contentView = lapsView
         lapsPanel.hasShadow = true
 
+        inputView = AgendaInputHostingView(rootView: agendaInputView(width: 200))
+        inputView.controller = self
+        inputPanel.contentView = inputView
+
         prefs.objectWillChange.sink { [weak self] in DispatchQueue.main.async { self?.apply() } }.store(in: &bag)
         TimerEngine.shared.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.resize(); self?.positionToolbar() }
@@ -535,7 +542,7 @@ final class ClockWindowController {
         var behavior: NSWindow.CollectionBehavior = [.fullScreenAuxiliary, .ignoresCycle]
         behavior.insert(prefs.allSpaces ? .canJoinAllSpaces : .moveToActiveSpace)
         if prefs.allSpaces { behavior.insert(.stationary) }
-        for p in [panel, toolbarPanel, islandPanel, lapsPanel] {
+        for p in [panel, toolbarPanel, islandPanel, lapsPanel, inputPanel] {
             p.collectionBehavior = behavior
             p.sharingType = prefs.hideInScreenShare ? .none : .readOnly
         }
@@ -627,6 +634,32 @@ final class ClockWindowController {
         }
         lapsPanel.setFrame(NSRect(x: f.minX, y: below ? f.minY - gap - m.height : aboveY, width: m.width, height: m.height), display: true)
         if !lapsPanel.isVisible { lapsPanel.orderFrontRegardless() }
+    }
+
+    private func agendaInputView(width: CGFloat) -> AgendaInputView {
+        AgendaInputView(prefs: prefs, keyboard: inputPanel.keyboard, width: width, done: { [weak self] in self?.inputPanel.giveBackKeyboard() },
+                        resized: { [weak self] in DispatchQueue.main.async { self?.positionToolbar() } })
+    }
+
+    /// 일정 입력란: 시계 바로 아래, 자리가 없으면 위(툴바 위)
+    func updateInput() {
+        guard prefs.mode == .clock, prefs.agendaInput, !prefs.locked, panel.isVisible else {
+            if inputPanel.isVisible { inputPanel.orderOut(nil) }
+            overInput = false
+            return
+        }
+        let f = panel.frame, gap = AccessoryRow.gap
+        if inputView.rootView.width != f.width { inputView.rootView = agendaInputView(width: f.width) }
+        let h = inputView.fittingSize.height
+        var y = f.minY - gap - h
+        if let vf = panel.screen?.visibleFrame {
+            let above = AccessoryRow.fitsAbove(f, vf)
+            let room = f.minY - vf.minY - (above ? 0 : AccessoryRow.height + gap * 2)
+            if h + gap > room && above { y = f.maxY + gap * 2 + AccessoryRow.height }
+            y = min(max(y, vf.minY), vf.maxY - h)
+        }
+        inputPanel.setFrame(NSRect(x: f.minX, y: y, width: f.width, height: h), display: true)
+        if !inputPanel.isVisible { inputPanel.orderFrontRegardless() }
     }
 
     /// 드래그로 키울 수 있는 최대 글자 크기: 시계가 화면(작업 영역)을 꽉 채울 때까지
@@ -749,11 +782,12 @@ final class ClockWindowController {
 
     // MARK: 호버 툴바
 
-    func setHover(clock: Bool? = nil, toolbar: Bool? = nil, laps: Bool? = nil) {
+    func setHover(clock: Bool? = nil, toolbar: Bool? = nil, laps: Bool? = nil, input: Bool? = nil) {
         if let c = clock { overClock = c }
         if let t = toolbar { overToolbar = t }
         if let l = laps { overLaps = l }
-        let on = overClock || overToolbar || overLaps
+        if let i = input { overInput = i }
+        let on = overClock || overToolbar || overLaps || overInput
         hideWork?.cancel()
         if on {
             state.hovering = true
@@ -780,7 +814,8 @@ final class ClockWindowController {
     /// 캡슐과 툴바를 같은 줄에 놓음. 한쪽만 보일 때도 자리가 바뀌지 않도록 항상 함께 계산한다.
     func positionToolbar() {
         updateLaps()
-        let bottom = lapsPanel.isVisible && lapsPanel.frame.maxY <= panel.frame.minY ? lapsPanel.frame.minY : nil
+        updateInput()
+        let bottom = [lapsPanel, inputPanel].first { $0.isVisible && $0.frame.maxY <= panel.frame.minY }?.frame.minY
         let r = AccessoryRow.frames(clock: panel.frame, bottom: bottom, screen: panel.screen?.visibleFrame,
                                     island: islandView.fittingSize, toolbar: toolbarView.fittingSize)
         islandPanel.setFrame(r.island, display: true)
