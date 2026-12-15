@@ -351,6 +351,14 @@ enum L10n {
         "타이머가 끝났습니다.": ["timer is done.", "のタイマーが終了しました。", "计时已结束。", "計時已結束。", ": el temporizador terminó.", ": minuteur terminé.", "Timer ist abgelaufen.", ": timer terminato.", ": timer encerrado.", ": таймер завершён.", "का टाइमर पूरा हुआ।", "หมดเวลาแล้ว"],
         "프리셋": ["Presets", "プリセット", "预设", "預設組", "Preajustes", "Préréglages", "Voreinstellungen", "Preimpostazioni", "Predefinições", "Шаблоны", "प्रीसेट", "ค่าที่ตั้งไว้"],
 
+        // 편집 메뉴
+        "편집": ["Edit", "編集", "编辑", "編輯", "Edición", "Édition", "Bearbeiten", "Modifica", "Editar", "Правка", "संपादन", "แก้ไข"],
+        "실행 취소": ["Undo", "取り消す", "撤销", "還原", "Deshacer", "Annuler", "Widerrufen", "Annulla", "Desfazer", "Отменить", "पूर्ववत करें", "เลิกทำ"],
+        "실행 복귀": ["Redo", "やり直す", "重做", "重做", "Rehacer", "Rétablir", "Wiederholen", "Ripristina", "Refazer", "Повторить", "फिर से करें", "ทำซ้ำ"],
+        "오려두기": ["Cut", "カット", "剪切", "剪下", "Cortar", "Couper", "Ausschneiden", "Taglia", "Recortar", "Вырезать", "कट करें", "ตัด"],
+        "복사하기": ["Copy", "コピー", "拷贝", "拷貝", "Copiar", "Copier", "Kopieren", "Copia", "Copiar", "Скопировать", "कॉपी करें", "คัดลอก"],
+        "붙여넣기": ["Paste", "ペースト", "粘贴", "貼上", "Pegar", "Coller", "Einsetzen", "Incolla", "Colar", "Вставить", "पेस्ट करें", "วาง"],
+        "전체 선택": ["Select All", "すべてを選択", "全选", "全選", "Seleccionar todo", "Tout sélectionner", "Alles auswählen", "Seleziona tutto", "Selecionar tudo", "Выбрать все", "सभी चुनें", "เลือกทั้งหมด"],
         // 일정
         "일정": ["Events", "予定", "日程", "行程", "Eventos", "Événements", "Termine", "Eventi", "Eventos", "События", "कार्यक्रम", "กิจกรรม"],
         "다음 일정": ["Next Event", "次の予定", "下一个日程", "下一個行程", "Próximo evento", "Prochain événement", "Nächster Termin", "Prossimo evento", "Próximo evento", "Следующее событие", "अगला कार्यक्रम", "กิจกรรมถัดไป"],

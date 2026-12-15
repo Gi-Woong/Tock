@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(withTitle: L("Tock 종료"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
+        main.addItem(EditMenu.item())
         let winItem = NSMenuItem()
         let winMenu = NSMenu(title: L("윈도우"))
         winMenu.addItem(withTitle: L("닫기"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")

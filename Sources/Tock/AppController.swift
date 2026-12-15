@@ -38,6 +38,23 @@ final class HotKeys {
 
 // MARK: - 앱 컨트롤러
 
+/// 글자 편집 단축키 (⌘A · ⌘C · ⌘V · ⌘X · ⌘Z). 메뉴에 있어야 입력란에서 동작함
+enum EditMenu {
+    static func item() -> NSMenuItem {
+        let menu = NSMenu(title: L("편집"))
+        menu.addItem(withTitle: L("실행 취소"), action: Selector(("undo:")), keyEquivalent: "z")
+        menu.addItem(withTitle: L("실행 복귀"), action: Selector(("redo:")), keyEquivalent: "Z")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: L("오려두기"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        menu.addItem(withTitle: L("복사하기"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        menu.addItem(withTitle: L("붙여넣기"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        menu.addItem(withTitle: L("전체 선택"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let item = NSMenuItem()
+        item.submenu = menu
+        return item
+    }
+}
+
 final class AppController: NSObject, NSMenuDelegate {
     let prefs = Prefs.shared
     private(set) var clock: ClockWindowController!
