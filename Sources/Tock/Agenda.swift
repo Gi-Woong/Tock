@@ -257,7 +257,16 @@ final class Agenda: ObservableObject {
         return (prefs.uiLang.monthFirst ? "\(m)/\(d) " : "\(d)/\(m) ") + time
     }
 
-    /// 목록과 미리보기: "오늘 16:00", "내일 09:30", 그 밖에는 날짜
+    /// 좁은 자리(목록, 제안 캡슐)에 쓰는 날짜: "12.17(목)", "12/17 (Thu)", "17/12 (Do)"
+    static func shortDay(_ d: Date, lang: AppLang, timeZone: TimeZone) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: lang.rawValue)
+        f.timeZone = timeZone
+        f.dateFormat = lang == .ko ? "M.d(EEE)" : lang.monthFirst ? "M/d (EEE)" : "d/M (EEE)"
+        return f.string(from: d)
+    }
+
+    /// 미리보기: "오늘 16:00", "내일 09:30", 그 밖에는 날짜
     static func when(_ date: Date, prefs: Prefs, now: Date = Date()) -> String {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = prefs.timeZone
@@ -632,8 +641,10 @@ struct AgendaInputView: View {
     }
 
     private func day(_ d: Date, _ now: Date) -> String {
-        let full = Agenda.when(d, prefs: prefs, now: now)
-        return String(full.dropLast(ClockTime.endText(d, prefs).count)).trimmingCharacters(in: .whitespaces)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = prefs.timeZone
+        let n = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day ?? 0
+        return n == 0 ? L("오늘") : n == 1 ? L("내일") : Agenda.shortDay(d, lang: prefs.uiLang, timeZone: prefs.timeZone)
     }
 
     private func row(_ r: Agenda.Row, day: String?, _ m: AgendaListMetrics, _ th: Theme, _ f: NSFont, _ timeWidth: CGFloat, _ now: Date) -> some View {

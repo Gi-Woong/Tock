@@ -51,14 +51,7 @@ struct AgendaSuggest {
         if lang == .ko { return "\(c.month!)월 \(c.day!)일" }
         return lang.monthFirst ? "\(c.month!)/\(c.day!)" : "\(c.day!)/\(c.month!)"
     }
-    /// "12/18 (금)"
-    private func short(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: lang.rawValue)
-        f.timeZone = timeZone
-        f.dateFormat = lang.monthFirst ? "M/d (EEE)" : "d/M (EEE)"
-        return f.string(from: d)
-    }
+    private func short(_ d: Date) -> String { Agenda.shortDay(d, lang: lang, timeZone: timeZone) }
     private func dated(_ d: Date, last: Bool = false) -> AgendaSuggestion { AgendaSuggestion(label: short(d), insert: date(d), replacesLast: last) }
 
     private func days() -> [AgendaSuggestion] {
