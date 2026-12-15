@@ -61,10 +61,15 @@ final class Agenda: ObservableObject {
 
     // MARK: 직접 적은 일정
 
+    /// 전에 적은 이름 (최근 것부터, 제안용)
+    var recentTitles: [String] { d.stringArray(forKey: "agenda.titles") ?? [] }
+    private func remember(_ title: String) { d.set(Array(([title] + recentTitles.filter { $0 != title }).prefix(20)), forKey: "agenda.titles") }
+
     @discardableResult func add(_ title: String, at start: Date) -> String {
         let e = AgendaItem(id: UUID().uuidString, title: title, start: start)
         manual = (manual + [e]).sorted { $0.start < $1.start }
         save()
+        remember(title)
         return e.id
     }
     func update(_ id: String, title: String, at start: Date) {
@@ -446,6 +451,8 @@ struct AgendaInputView: View {
         .onChange(of: state.keyboard) { if state.keyboard { panel?.startWriting() } }
         .onChange(of: text) { if !text.isEmpty { note = nil } }
         .onChange(of: message) { resized() }
+        .onChange(of: state.keyboard) { resized() }
+        .onChange(of: suggestions.isEmpty) { resized() }
         .onChange(of: state.opened) { resized() }
         .onChange(of: agenda.manual) {
             if let e = editing, !agenda.manual.contains(where: { $0.id == e.item.id }) { editing = nil; text = "" }
@@ -462,10 +469,56 @@ struct AgendaInputView: View {
                     Text(message).font(Font(Fonts.pretendard(max(size * 0.8, 10), weight: .medium)))
                         .foregroundStyle(th.sec).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 }
+                if state.keyboard && !suggestions.isEmpty { capsules(th).padding(.top, size * 0.1) }
             }
             .padding(.leading, size * 0.9).padding(.trailing, size * 0.45).padding(.vertical, size * 0.55)
             if state.opened { list(m, th) }
         }
+    }
+
+    // MARK: 제안 캡슐
+
+    private var suggestions: [AgendaSuggestion] {
+        AgendaSuggest(now: Date(), timeZone: prefs.timeZone, lang: prefs.uiLang, h24: prefs.hourMode == .h24,
+                      guessPM: [.ko, .en].contains(prefs.uiLang), recent: agenda.recentTitles).suggestions(for: text)
+    }
+
+    /// 한 줄에 들어가는 만큼만
+    private func capsules(_ th: Theme) -> some View {
+        let s = max(size * 0.8, 10), f = Fonts.pretendard(s, weight: .medium), gap = s * 0.4
+        var room = width - size * 1.8
+        var shown: [AgendaSuggestion] = []
+        for g in suggestions {
+            let w = TextPath.make(g.label, font: f).1 + s * 1.4 + gap
+            if w > room && !shown.isEmpty { break }
+            room -= w
+            shown.append(g)
+        }
+        return HStack(spacing: gap) {
+            ForEach(shown) { g in
+                Button { take(g) } label: {
+                    Text(g.label).font(Font(f)).foregroundStyle(th.fg).lineLimit(1)
+                        .padding(.horizontal, s * 0.7).frame(height: (s * 1.75).rounded())
+                        .overlay(Capsule().strokeBorder(th.fg.opacity(g == shown.first ? 0.55 : 0)))   // Tab 으로 들어갈 것
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(AgendaButtonStyle(tint: th.fg, rest: 0.14, capsule: true))
+                .help(g == shown.first ? "Tab" : "")
+            }
+        }
+        .frame(height: (s * 1.75).rounded())
+    }
+
+    private func take(_ g: AgendaSuggestion) {
+        var t = text
+        if g.replacesLast { while let c = t.last, !c.isWhitespace { t.removeLast() } }
+        if g.replacesLast, text.last?.isWhitespace == true {   // "오후 " 다음의 "오후 3시"
+            t = t.trimmingCharacters(in: .whitespaces)
+            while let c = t.last, !c.isWhitespace { t.removeLast() }
+        }
+        if let c = t.last, !c.isWhitespace { t += " " }
+        text = t + g.insert + " "
+        DispatchQueue.main.async { panel?.startWriting(); panel?.caretToEnd() }
     }
 
     private func plate(_ th: Theme) -> some View {
@@ -478,7 +531,7 @@ struct AgendaInputView: View {
 
     @ViewBuilder private func field(_ th: Theme, left: Int) -> some View {
         AgendaTextField(text: $text, font: Fonts.pretendard(size, weight: .medium), color: NSColor(th.fg), label: L("일정 적기…"),
-                        submit: save, escape: escape, made: { panel?.field = $0 })
+                        submit: save, escape: escape, tab: { if let g = suggestions.first { take(g) } }, made: { panel?.field = $0 })
             .frame(height: (size * 1.25).rounded())
             // 기본 안내 글자는 시스템 밝기를 따라가서 테마와 어긋나므로 직접 그림
             .overlay(alignment: .leading) {
@@ -617,6 +670,7 @@ struct AgendaTextField: NSViewRepresentable {
     var label: String
     var submit: () -> Void
     var escape: () -> Void
+    var tab: () -> Void
     var made: (NSTextField) -> Void
 
     final class Field: NSTextField {
@@ -655,6 +709,7 @@ struct AgendaTextField: NSViewRepresentable {
             switch sel {
             case #selector(NSResponder.insertNewline(_:)): parent.submit()
             case #selector(NSResponder.cancelOperation(_:)): parent.escape()
+            case #selector(NSResponder.insertTab(_:)): parent.tab()
             default: return false
             }
             return true
@@ -696,10 +751,12 @@ struct AgendaTextField: NSViewRepresentable {
 
 private struct AgendaButtonStyle: ButtonStyle {
     var tint: Color
+    var rest = 0.0
+    var capsule = false
     @State private var hover = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(RoundedRectangle(cornerRadius: 5).fill(tint.opacity(configuration.isPressed ? 0.3 : hover ? 0.18 : 0)))
+            .background(RoundedRectangle(cornerRadius: capsule ? 100 : 5).fill(tint.opacity(configuration.isPressed ? 0.34 : hover ? rest + 0.14 : rest)))
             .background(HoverSensor { hover = $0 })
     }
 }

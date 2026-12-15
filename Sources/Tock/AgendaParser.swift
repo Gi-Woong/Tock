@@ -136,6 +136,25 @@ struct AgendaParser {
         return finish(t, fallback: clock.word)
     }
 
+    /// 날짜, 시각, 이름이 적혀 있는지 따로 봄 (제안용). 시각이 없어도 됨
+    mutating func parts(_ raw: String) -> Parts {
+        s = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: Self.mark, with: "")
+        func named() -> Bool {
+            guard let t = finish(now)?.title else { return false }
+            return t.contains(where: \.isLetter) && !["오전", "오후", "아침", "저녁"].contains(t)
+        }
+        if let t = takeOffset() { return Parts(day: cal.startOfDay(for: t), clock: 0, named: named()) }
+        var day: Date?
+        switch takeDay(cal.startOfDay(for: now)) {
+        case let .found(d, _): day = d
+        case .bad: day = cal.startOfDay(for: now)
+        case .none: break
+        }
+        let clock = takeClock(day: false, hint: "")?.hour
+        if clock != nil { takeEnd() }
+        return Parts(day: day, clock: clock, named: named())
+    }
+
     // MARK: 지금부터 ("30분 뒤", "in 2 hours")
 
     private mutating func takeOffset() -> Date? {
