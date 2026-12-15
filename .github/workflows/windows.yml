@@ -1,7 +1,7 @@
 name: windows
 on:
   push:
-    branches: [windows]
+    branches: [main, windows]
     paths: ['windows/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:

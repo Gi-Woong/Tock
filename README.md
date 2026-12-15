@@ -3,17 +3,18 @@
 # Tock
 
 항상 모든 창 위에 떠 있는 **macOS · Windows** 디지털 시계.
-7-세그먼트 LED 스타일 숫자, 네온 빛 번짐, 전체화면 시계를 지원합니다.
+7-세그먼트 LED 스타일 숫자, 네온 빛 번짐, 타이머와 스톱워치, 전체화면 시계를 지원합니다.
 
 | | macOS | Windows |
 | --- | --- | --- |
 | 지원 | macOS 14 이상 (Apple Silicon · Intel) | Windows 10 · 11 |
-| 받기 | [최신 릴리스](https://github.com/Gi-Woong/Tock/releases/latest)의 `.dmg` | [Tock for Windows 시험판](https://github.com/Gi-Woong/Tock/releases/tag/v0.3.0-windows)의 `.zip` |
-| 소스 | `main` 브랜치 (Swift · SwiftUI) | [`windows` 브랜치](https://github.com/Gi-Woong/Tock/tree/windows/windows) (C# · WPF) |
+| 받기 | [최신 릴리스](https://github.com/Gi-Woong/Tock/releases/latest)의 `.dmg` | [최신 릴리스](https://github.com/Gi-Woong/Tock/releases/latest)의 `-windows.zip` (시험판) |
+| 소스 | [`Sources/Tock`](Sources/Tock) (Swift · SwiftUI) | [`windows`](windows) 폴더 (C# · WPF) |
 
 ## 기능
 
 - **플로팅 시계**: 모든 창 위에 표시, 화면 공유·녹화·캡처에서 숨기기
+- **타이머 · 스톱워치**: 시계 자리에서 모드만 바꿔 사용 ([자세히](#타이머와-스톱워치))
 - **숫자 스타일**: 7-세그먼트 디지털 / Pretendard
 - **테마**: Red LED · Graphite · Paper · Amber
 - **표시 옵션**: 초 · 밀리초 · AM/PM(언어별 표기) · 콜론 깜빡임 · 하루 진행률 바
@@ -29,6 +30,34 @@
 
 - **macOS**: 메뉴 막대 아이콘, 모든 데스크톱(Space)에 표시, 처음 실행할 때 안내 화면
 - **Windows**: 트레이 아이콘(최소화하면 아이콘에 시각 표시). 모든 데스크톱에 표시하는 기능은 없습니다.
+  타이머 알림에 버튼이 없어 "1분 더"는 우클릭 메뉴에서 고릅니다.
+
+## 타이머와 스톱워치
+
+<p align="center"><img src="docs/timer.png" alt="왼쪽은 18분 42초 남은 타이머: 종료 시각 18:58과 남은 양 막대, 막대 위의 미리 알림 표시. 오른쪽은 12분 34초 32에서 멈춘 스톱워치와 LAP 네 개: 가장 빠른 LAP은 초록 ▲, 가장 느린 LAP은 분홍 ▼" width="100%"></p>
+
+모드는 우클릭 메뉴나 `⌥⌘M`(Windows `Ctrl+Alt+M`)으로 바꿉니다.
+
+**타이머**
+
+- 시간을 직접 입력하거나 프리셋에서 고릅니다.
+
+  | 입력 | 뜻 |
+  | --- | --- |
+  | `5` | 5분 |
+  | `1:30` | 1분 30초 |
+  | `1:24:37` | 1시간 24분 37초 |
+  | `1h30` · `1시간 30분` | 1시간 30분 |
+  | `2d3h` | 2일 3시간 |
+
+- 일·시간·분·초까지 표시하고, 밀리초는 설정에서 켤 수 있습니다.
+- 종료 몇 분 전에 미리 알리고, 끝나면 소리·배너·깜빡임으로 알립니다. 1분이 넘으면 초과한 시간을 표시합니다.
+- 메뉴 막대나 트레이 아이콘에 남은 시간이 나옵니다.
+
+**스톱워치**
+
+- 1/100초까지 재고, LAP 목록이 시계 아래에 시계와 같은 폭으로 붙습니다. 많으면 스크롤하고, 누르면 전체를 복사합니다.
+- LAP이 3개 이상이면 가장 빠른 LAP에 ▲, 가장 느린 LAP에 ▼를 표시합니다.
 
 ## 조작
 
@@ -37,7 +66,7 @@
 | 클릭 | 시계 위 한 줄에 신호등 캡슐(왼쪽)과 빠른 메뉴(오른쪽) 표시 — 빨강 숨기기 · 노랑 메뉴 막대/트레이로 최소화 · 초록 전체화면 |
 | 드래그 | 이동 (화면 가장자리에 붙음, macOS는 `⌘`, Windows는 `Ctrl`을 누르면 붙지 않음) |
 | 네 모서리·가장자리 드래그 | 크기 조절 (최대 화면 크기) |
-| 더블클릭 | 초 표시 켜기/끄기 |
+| 더블클릭 | 시계는 초 표시 켜기/끄기, 타이머와 스톱워치는 시작/일시 정지 |
 | 스크롤 / `⌥`(Windows `Alt`)+스크롤 | 크기 ±10% / 불투명도 ±10% |
 | 우클릭 | 빠른 설정 메뉴 |
 
@@ -48,7 +77,12 @@
 | 위치 고정 (클릭 통과) | `⌥⌘L` | `Ctrl+Alt+L` |
 | 하루 진행률 | `⌥⌘P` | `Ctrl+Alt+P` |
 | 전체화면 | `⌥⌘F` | `Ctrl+Alt+F` |
+| 모드 바꾸기 (시계 · 타이머 · 스톱워치) | `⌥⌘M` | `Ctrl+Alt+M` |
+| 시작 / 일시 정지 | `⌥⌘G` | `Ctrl+Alt+G` |
+| LAP / 초기화 / 알림 끄기 | `⌥⌘E` | `Ctrl+Alt+E` |
 | 전체화면 크기 조절 | `⌘+` / `⌘−` / `⌘0` | `Ctrl +` / `Ctrl −` / `Ctrl 0` |
+
+Windows에서 `Ctrl+Alt`(AltGr)로 글자를 입력하는 자판이면 그 키만 `Ctrl+Alt+Shift`로 바뀝니다.
 
 ## 사용한 기술
 
@@ -60,6 +94,7 @@
 | UI | **SwiftUI** — `Canvas`(세그먼트·네온 직접 그리기), `TimelineView`(초·밀리초 갱신), `Form` 설정 화면 |
 | 창 · 시스템 | **AppKit** — `NSPanel`(테두리 없는 항상 위 창, 모든 Space 표시, 화면 공유 제외), `NSStatusItem`(메뉴 막대), `NSHostingView`, `NSTabViewController`(설정 탭), `NSEvent` 모니터·트래킹 영역(드래그·크기 조절·호버) |
 | 전역 단축키 | **Carbon** `RegisterEventHotKey` (손쉬운 사용 권한 불필요) |
+| 타이머 알림 | **UserNotifications** (배너와 끄기 · 1분 더 버튼) |
 | 로그인 시 실행 | **ServiceManagement** `SMAppService` |
 | 글자 · 아이콘 | **Core Text** — 글리프를 경로로 변환해 Pretendard 숫자와 Framework7 아이콘을 정확한 위치에 그림 |
 | 상태 저장 | `ObservableObject` + Combine, `UserDefaults` |
@@ -96,7 +131,7 @@ Apple 공증을 받지 않은 앱이라 처음 열 때 macOS가 실행을 막습
 
 ### Windows (시험판)
 
-[Tock for Windows](https://github.com/Gi-Woong/Tock/releases/tag/v0.3.0-windows)에서 zip을 받아 풀고 `Tock.exe`를 실행하세요.
+[최신 릴리스](https://github.com/Gi-Woong/Tock/releases/latest)에서 `Tock-x.y.z-windows.zip`을 받아 풀고 `Tock.exe`를 실행하세요.
 
 - 코드 서명이 없어 SmartScreen 경고가 나오면 **추가 정보 › 실행**을 누르세요.
 - 실행 중에 `Tock.exe`를 다시 실행하면 설정 창이 열립니다. 설정은 `%APPDATA%\Tock\settings.ini`에 저장됩니다.
@@ -117,10 +152,9 @@ open build/Tock.app --args --fullscreen   # 전체화면 시계로 바로 시작
 
 ### Windows
 
-[`windows` 브랜치](https://github.com/Gi-Woong/Tock/tree/windows/windows)에서 .NET SDK로 빌드합니다(Windows · macOS 모두 가능).
+[`windows`](windows) 폴더를 .NET SDK로 빌드합니다(Windows · macOS 모두 가능).
 
 ```sh
-git switch windows
 dotnet build windows/Tock.csproj -c Release
 ```
 

@@ -2,7 +2,7 @@
 # Tock.app 만들기: 릴리스 빌드 → 앱 번들 조립 → 애드혹 서명 → zip · dmg
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.3.0}"
+VERSION="${VERSION:-0.4.0}"
 APP="build/Tock.app"
 
 # Apple Silicon + Intel 유니버설 바이너리
