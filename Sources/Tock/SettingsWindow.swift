@@ -19,6 +19,7 @@ final class SettingsWindowController: NSWindowController {
         add(GeneralSettings(prefs: prefs), { L("일반") }, F7.tabImage("gear_alt"))
         add(RegionSettings(prefs: prefs), { L("언어 및 지역") }, F7.tabImage("globe"))
         add(AppearanceSettings(prefs: prefs), { L("외관") }, F7.tabImage("paintbrush"))
+        add(TimerSettings(prefs: prefs), { L("타이머") }, F7.tabImage("timer"))
         add(ShortcutSettings(prefs: prefs), { L("단축키") }, F7.tabImage("keyboard"))
         add(AboutView(prefs: prefs), { L("정보") }, F7.tabImage("info_circle"))
         langWatch = prefs.$appLang.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.relabel() }
@@ -234,7 +235,7 @@ struct AppearanceSettings: View {
     @ObservedObject var prefs: Prefs
 
     private var isDefault: Bool {
-        prefs.glowStrength == 1 && prefs.ghostScale == 1 && prefs.letterSpacing == 0 && abs(prefs.opacity - 0.94) < 0.005
+        prefs.glowStrength == 1 && prefs.ghostScale == Prefs.defaultGhostScale && abs(prefs.letterSpacing - Prefs.defaultLetterSpacing) < 0.005 && abs(prefs.opacity - 0.94) < 0.005
     }
 
     var body: some View {
@@ -281,11 +282,11 @@ struct AppearanceSettings: View {
                           minLabel: L("숨김"), maxLabel: L("진하게"), valueText: "\(Int((prefs.ghostScale * 100).rounded()))%")
                 SliderRow(title: L("자간"), value: $prefs.letterSpacing, range: Prefs.letterSpacingRange, step: 0.02,
                           minLabel: L("좁게"), maxLabel: L("넓게"),
-                          valueText: prefs.letterSpacing == 0 ? "0" : String(format: "%+d", Int((prefs.letterSpacing * 100).rounded())))
+                          valueText: abs(prefs.letterSpacing) < 0.005 ? "0" : String(format: "%+d", Int((prefs.letterSpacing * 100).rounded())))
                 HStack {
                     Spacer()
                     Button(L("기본값으로 되돌리기")) {
-                        prefs.glowStrength = 1; prefs.ghostScale = 1; prefs.letterSpacing = 0; prefs.opacity = 0.94
+                        prefs.glowStrength = 1; prefs.ghostScale = Prefs.defaultGhostScale; prefs.letterSpacing = Prefs.defaultLetterSpacing; prefs.opacity = 0.94
                     }
                     .disabled(isDefault)
                 }
@@ -349,6 +350,109 @@ struct ThemeCard: View {
     }
 }
 
+// MARK: - 타이머
+
+struct TimerSettings: View {
+    @ObservedObject var prefs: Prefs
+    @State private var presetText = ""
+
+    private let preChoices = [30, 60, 120, 300, 600, 900]
+
+    private func preLabel(_ s: Int) -> String {
+        s % 60 == 0 ? String(format: L("%d분 전"), s / 60) : String(format: L("%d초 전"), s)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(L("밀리초 표시"), isOn: $prefs.timerMillis)
+                LabeledContent(L("끝나기 전 알림")) {
+                    Menu {
+                        ForEach(preChoices, id: \.self) { s in
+                            Toggle(preLabel(s), isOn: Binding(
+                                get: { prefs.preAlerts.contains(s) },
+                                set: { on in
+                                    var v = prefs.preAlerts.filter { $0 != s }
+                                    if on { v.append(s) }
+                                    prefs.preAlerts = v.sorted(by: >)
+                                }))
+                        }
+                    } label: {
+                        Text(prefs.preAlerts.isEmpty ? L("끔") : prefs.preAlerts.sorted().map(preLabel).joined(separator: " · "))
+                    }
+                    .fixedSize()
+                }
+                Picker(L("끝날 때 소리"), selection: $prefs.timerSound) {
+                    ForEach(TimerSound.allCases) { Text($0.label).tag($0) }
+                }
+                .onChange(of: prefs.timerSound) { _, v in v.play() }
+                Toggle(L("소리 반복 (최대 1분)"), isOn: $prefs.soundRepeat)
+                Toggle(L("알림 센터에 알림"), isOn: $prefs.timerNotify)
+                Toggle(L("끝나면 시계 깜빡임"), isOn: $prefs.timerFlash)
+                Toggle(L("끝난 뒤 초과 시간 표시"), isOn: $prefs.timerOvertime)
+            } header: {
+                Text(L("타이머"))
+            } footer: {
+                SettingsFooter(L("타이머 시간보다 긴 미리 알림은 건너뜁니다. 끝난 알림은 시계 클릭이나 ⌥⌘E로 끕니다."))
+            }
+
+            Section {
+                FlowChips(values: prefs.presets) { v in prefs.presets.removeAll { $0 == v } }
+                HStack {
+                    TextField("", text: $presetText, prompt: Text(L("예: 5, 1:30, 1h30, 2d3h")))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(addPreset)
+                    Button(L("추가"), action: addPreset).disabled(TimeFormat.parse(presetText) == nil)
+                }
+            } header: {
+                Text(L("프리셋"))
+            } footer: {
+                SettingsFooter(L("최대 99일 23:59:59까지. 숫자만 쓰면 분, 1:30은 1분 30초입니다."))
+            }
+
+            Section(L("스톱워치")) {
+                Toggle(L("1/100초 표시"), isOn: $prefs.stopwatchCentis)
+                Toggle(L("LAP 목록 표시"), isOn: $prefs.lapsVisible)
+            }
+
+            Section(L("메뉴 막대")) {
+                Toggle(L("메뉴 막대에 남은 시간 표시"), isOn: $prefs.menuBarRemaining)
+            }
+        }
+        .formStyle(.grouped)
+        .scrollDisabled(true)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func addPreset() {
+        guard let v = TimeFormat.parse(presetText) else { return }
+        let s = Int(v.rounded())
+        if !prefs.presets.contains(s) { prefs.presets = (prefs.presets + [s]).sorted() }
+        presetText = ""
+    }
+}
+
+/// 프리셋 칩 (×로 지움)
+struct FlowChips: View {
+    let values: [Int]
+    var remove: (Int) -> Void
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), alignment: .leading, spacing: 6) {
+            ForEach(values, id: \.self) { v in
+                HStack(spacing: 4) {
+                    Text(TimeFormat.spoken(v)).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button { remove(v) } label: { F7Icon(name: "xmark", size: 8) }
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.07)))
+            }
+        }
+    }
+}
+
 // MARK: - 단축키
 
 struct ShortcutSettings: View {
@@ -359,6 +463,9 @@ struct ShortcutSettings: View {
         (L("위치 고정 (클릭 통과)"), ["⌥", "⌘", "L"]),
         (L("하루 진행률 켜기/끄기"), ["⌥", "⌘", "P"]),
         (L("전체화면 시계"), ["⌥", "⌘", "F"]),
+        (L("모드 바꾸기 (시계 · 타이머 · 스톱워치)"), ["⌥", "⌘", "M"]),
+        (L("시작 / 일시정지"), ["⌥", "⌘", "G"]),
+        (L("LAP · 초기화 · 알림 끄기"), ["⌥", "⌘", "E"]),
     ] }
     var body: some View {
         Form {
@@ -378,7 +485,7 @@ struct ShortcutSettings: View {
             }
             Section(L("시계 위 마우스 조작")) {
                 LabeledContent(L("클릭"), value: L("창 버튼 표시"))
-                LabeledContent(L("더블클릭"), value: L("초 표시 켜기/끄기"))
+                LabeledContent(L("더블클릭"), value: L("초 표시 켜기/끄기") + " · " + L("타이머·스톱워치: 시작/일시정지"))
                 LabeledContent(L("가장자리·모서리 드래그"), value: L("크기 조절"))
                 LabeledContent(L("스크롤"), value: L("크기") + " ±10%")
                 LabeledContent(L("초록 버튼"), value: L("전체화면 시계"))
