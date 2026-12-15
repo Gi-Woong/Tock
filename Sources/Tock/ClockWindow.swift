@@ -136,11 +136,11 @@ struct HoverToolbar: View {
                     btn("slider_horizontal_3", on: false, help: L("타이머 설정…")) { setupTimer() }
                 }
                 btn(engine.phase == .running ? "pause_fill" : "play_fill", on: false,
-                    help: (engine.phase == .running ? L("일시정지") : L("시작")) + " (⌥⌘G)", size: 14) { engine.startPause() }
+                    help: (engine.phase == .running ? L("일시 정지") : L("시작")) + " (⌥⌘G)", size: 14) { engine.startPause() }
                 btn("arrow_counterclockwise", on: false, help: L("초기화") + " (⌥⌘E)", size: 14) { engine.reset() }
             case .stopwatch:
                 btn(engine.swRunning ? "pause_fill" : "play_fill", on: false,
-                    help: (engine.swRunning ? L("일시정지") : L("시작")) + " (⌥⌘G)", size: 14) { engine.swStartPause() }
+                    help: (engine.swRunning ? L("일시 정지") : L("시작")) + " (⌥⌘G)", size: 14) { engine.swStartPause() }
                 btn(engine.swRunning ? "flag_fill" : "arrow_counterclockwise", on: false,
                     help: (engine.swRunning ? "LAP" : L("초기화")) + " (⌥⌘E)", size: 14) { engine.swLapReset() }
             }
@@ -197,6 +197,7 @@ final class ClockHostingView: NSHostingView<ClockRootView> {
     private var scrollAccum: CGFloat = 0
     private var tracking: NSTrackingArea?
     // 크기 조절 드래그
+    private var dismissed = false   // 방금 클릭으로 끝난 알림을 껐음
     private var resizeEdge: (l: Bool, r: Bool, t: Bool, b: Bool)?
     private var resizeStartFrame: NSRect = .zero
     private var resizeStartFont: Double = 40
@@ -263,8 +264,11 @@ final class ClockHostingView: NSHostingView<ClockRootView> {
 
     override func mouseDown(with event: NSEvent) {
         if inTrafficLights(event) { super.mouseDown(with: event); return }
+        if event.clickCount >= 2 && dismissed { return }   // 끈 클릭에 이어진 클릭으로 다시 시작하지 않게
+        dismissed = false
         if event.clickCount == 2 { controller?.doubleClick(); return }
         if TimerEngine.shared.phase == .finished, controller?.prefs.mode != .stopwatch {
+            dismissed = true
             TimerEngine.shared.dismiss(); return   // 끝난 타이머: 클릭으로 끄기
         }
         if let e = edge(at: event), let c = controller, let w = window {
@@ -534,6 +538,7 @@ final class ClockWindowController {
             p.sharingType = prefs.hideInScreenShare ? .none : .readOnly
         }
         panel.ignoresMouseEvents = prefs.locked
+        lapsPanel.ignoresMouseEvents = prefs.locked
         if prefs.locked { state.active = false; setToolbarVisible(false) }
         resize()
         if prefs.clockVisible && !(app?.minimized ?? false) && !(app?.isFullscreen ?? false) {

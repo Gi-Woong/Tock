@@ -178,16 +178,16 @@ final class TimerEngine: ObservableObject {
     func setDuration(_ s: Double, start: Bool = false) {
         duration = min(max(1, s), Self.maxDuration)
         phase = .idle; endDate = nil; finishedAt = nil; fired = []; preAlert = nil
-        let v = Int(duration.rounded())
-        if !prefs.presets.contains(v) {
-            prefs.recentDurations = Array(([v] + prefs.recentDurations.filter { $0 != v }).prefix(3))
-        }
         if start { startPause() } else { save() }
     }
 
     func startPause() {
         switch phase {
         case .idle:
+            let v = Int(duration.rounded())   // 실제로 시작한 시간만 최근 목록에
+            if !prefs.presets.contains(v) {
+                prefs.recentDurations = Array(([v] + prefs.recentDurations.filter { $0 != v }).prefix(3))
+            }
             endDate = Date().addingTimeInterval(duration)
             fired = Set(prefs.preAlerts.filter { Double($0) >= duration })   // 설정 시간보다 긴 알림은 건너뜀
             phase = .running
