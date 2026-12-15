@@ -127,10 +127,11 @@ $app = Start-Process $exe -PassThru; Start-Sleep 4
 $r = @(All); Say ("agenda: " + ((Rects) -join ' | ')); Expect ($r.Count -eq 2) 'the event field is under the clock'
 $c = @($r | Where-Object { $_[0] -eq 300 -and $_[1] -eq 200 })[0]; $i = @($r | Where-Object { $_[1] -ne 200 })[0]
 Expect ($c -and $i -and $i[2] -eq $c[2] -and $i[0] -eq $c[0] -and $i[1] -ge $c[1]+$c[3]+3 -and $i[1] -le $c[1]+$c[3]+8) 'the field has the width of the clock'
+$other = Start-Process notepad -PassThru; Start-Sleep 3; $was = [W]::Front(); Say "front $was app $($app.Id)"
 [W]::Move($i[0]+40, $i[1]+[int]($i[3]/2)); [W]::Down(); [W]::Up(); Start-Sleep 1; Shot 'agenda-typing'; $before = [W]::Front(); Expect ($before -eq $app.Id) 'clicking the field gives it the keyboard'
 [Windows.Forms.SendKeys]::SendWait('tomorrow 3pm Lunch with Sam'); Start-Sleep 1; Shot 'agenda-typed'; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 1
 $v = Ini 'agenda.items'; Say "items $v"; Expect ($v -match '^\d+\|\|Lunch with Sam$') 'typing and Enter saves the event'
-Expect ([W]::Front() -ne $app.Id) 'the keyboard goes back after saving'; Expect ((Ini 'showAgenda') -eq '1') 'the clock shows the event'; Start-Sleep 3; Shot 'agenda-saved'
+$now = [W]::Front(); Expect ($now -eq $was -and $now -ne $app.Id) "the keyboard goes back after saving ($now)"; Stop-Process $other.Id -ErrorAction SilentlyContinue; Expect (@(All).Count -ge 2) 'the field stays'; Expect ((Ini 'showAgenda') -eq '1') 'the clock shows the event'; Start-Sleep 3; Shot 'agenda-saved'
 $i = @(All | Where-Object { $_[1] -gt 200 -and $_[0] -eq 300 } | Sort-Object { $_[1] })[0]
 [W]::Move($i[0]+$i[2]-18, $i[1]+18); [W]::Down(); [W]::Up(); Start-Sleep 1; Shot 'agenda-list'
 $o = @(All | Where-Object { $_[1] -gt 200 -and $_[0] -eq 300 } | Sort-Object { $_[1] })[0]; Say "list $o"; Expect ($o[3] -gt $i[3] + 60) 'the arrow opens the list'

@@ -130,6 +130,8 @@ namespace Tock
             Keyboard.ClearFocus();
             if (back != IntPtr.Zero && back != this.Handle()) Native.SetForegroundWindow(back);
             back = IntPtr.Zero;
+            // 쓰던 창을 모르거나 이미 닫혔으면, 잠깐 숨겨서 윈도우가 다음 창을 고르게 함
+            if (Native.GetForegroundWindow() == this.Handle()) { Hide(); Resized?.Invoke(); }
             if (Typing) Release();
         }
 
