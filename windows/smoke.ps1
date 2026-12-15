@@ -53,6 +53,9 @@ $e = Clock; Say "after resize $e"; Expect ($e[2] -lt $d[2]-60 -and $e[0] -eq $d[
 [W]::Keys(0x1B); [W]::Move(40, 600); [W]::Down(); [W]::Up(); Start-Sleep 2
 $r = Rects; Say ("after outside click: " + ($r -join ' | ')); Shot 'outside'
 Expect (@($r).Count -eq 1) 'clicking elsewhere hides the row and menu'
+$left = 0
+foreach ($k in 1..12) { [W]::Move($e[0]+60, $e[1]+40); Start-Sleep -Milliseconds 120; [W]::Right(); Start-Sleep -Milliseconds 500; [W]::Keys(0x1B); if ($k % 2) { Start-Sleep -Milliseconds (10 * $k) }; [W]::Move(40, 600); [W]::Down(); [W]::Up(); Start-Sleep -Milliseconds 1600; if (@(Rects).Count -ne 1) { $left++ } }
+Expect ($left -eq 0) "nothing stays after closing the menu and leaving, 12 times (left $left)"
 # 단축키
 [W]::Keys(0x11,0x12,0x53); Start-Sleep 1; $f = Clock; Expect ($f[2] -lt $e[2]) 'Ctrl+Alt+S hides seconds'
 [W]::Keys(0x11,0x12,0x54); Start-Sleep 1; Expect (@(Rects).Count -eq 0) 'Ctrl+Alt+T hides the clock'

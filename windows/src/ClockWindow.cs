@@ -121,7 +121,7 @@ namespace Tock
         readonly ClockView view = new ClockView();
         readonly FloatingWindow island = new FloatingWindow(), toolbar = new FloatingWindow(), laps = new FloatingWindow();
         readonly LapsView lapsView = new LapsView();
-        readonly DispatcherTimer tick = new DispatcherTimer(DispatcherPriority.Render), hideTool = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+        readonly DispatcherTimer tick = new DispatcherTimer(DispatcherPriority.Render), hideTool = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) }, checkTool = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         bool active, placed, dismissed;
         double shownFont = 40;
         string lapsKey;
@@ -140,6 +140,8 @@ namespace Tock
             Content = view;
             tick.Tick += (s, e) => Draw();
             hideTool.Tick += (s, e) => { hideTool.Stop(); toolbar.Hide(); };
+            checkTool.Tick += (s, e) => CheckHover();
+            toolbar.IsVisibleChanged += (s, e) => checkTool.IsEnabled = toolbar.IsVisible;
             view.MouseEnter += (s, e) => Hover(true);
             view.MouseLeave += (s, e) => { Hover(false); if (!pressed) Cursor = Cursors.Arrow; };
             toolbar.MouseEnter += (s, e) => Hover(true);
@@ -304,6 +306,15 @@ namespace Tock
             if (!toolbar.IsVisible) toolbar.Show();
             toolbar.RaiseTopmost();
             PlaceRow();
+        }
+
+        /// 메뉴가 닫힐 때 늦은 MouseEnter 만 오고 MouseLeave 는 안 오는 일이 있어, 툴바가 보이는 동안 실제 마우스 위치도 확인
+        void CheckHover()
+        {
+            if (hideTool.IsEnabled || pressed || Mouse.Captured != null) return;
+            var c = Native.Cursor();
+            foreach (var w in new Window[] { this, toolbar, laps }) if (w.IsVisible && w.Frame().Has(c)) return;
+            hideTool.Start();
         }
 
         /// 시계 바로 위(공간이 없으면 아래) 한 줄: 왼쪽 캡슐, 오른쪽 툴바
