@@ -333,6 +333,7 @@ enum L10n {
         "알림 센터에 알림": ["Notification Center", "通知センターに通知", "通知中心提醒", "通知中心提醒", "Centro de notificaciones", "Centre de notifications", "Mitteilungszentrale", "Centro notifiche", "Central de notificações", "Центр уведомлений", "सूचना केंद्र", "ศูนย์การแจ้งเตือน"],
         "없음": ["None", "なし", "无", "無", "Ninguno", "Aucun", "Kein", "Nessuno", "Nenhum", "Нет", "कोई नहीं", "ไม่มี"],
         "예: 5, 1:30, 1h30, 2d3h": ["e.g. 5, 1:30, 1h30, 2d3h", "例: 5, 1:30, 1h30, 2d3h", "例如 5, 1:30, 1h30, 2d3h", "例如 5, 1:30, 1h30, 2d3h", "p. ej. 5, 1:30, 1h30, 2d3h", "ex. 5, 1:30, 1h30, 2d3h", "z. B. 5, 1:30, 1h30, 2d3h", "es. 5, 1:30, 1h30, 2d3h", "ex.: 5, 1:30, 1h30, 2d3h", "напр. 5, 1:30, 1h30, 2d3h", "उदा. 5, 1:30, 1h30, 2d3h", "เช่น 5, 1:30, 1h30, 2d3h"],
+        "일시 정지": ["Pause", "一時停止する", "暂停", "暫停", "Pausar", "Mettre en pause", "Anhalten", "Metti in pausa", "Pausar", "Приостановить", "रोकें", "หยุดชั่วคราว"],   // 버튼 (동작)
         "일시정지": ["Paused", "一時停止", "已暂停", "已暫停", "En pausa", "En pause", "Pausiert", "In pausa", "Pausado", "Пауза", "रुका हुआ", "หยุดชั่วคราว"],
         "종료": ["End", "終了", "结束", "結束", "Fin", "Fin", "Ende", "Fine", "Fim", "Конец", "समाप्ति", "สิ้นสุด"],
         "차임": ["Chime", "チャイム", "钟声", "鐘聲", "Carillón", "Carillon", "Gong", "Rintocco", "Carrilhão", "Перезвон", "झंकार", "เสียงระฆัง"],

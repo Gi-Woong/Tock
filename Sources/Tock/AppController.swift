@@ -322,7 +322,7 @@ final class AppController: NSObject, NSMenuDelegate {
                 m.addItem(item(L("알림 끄기"), "e", #selector(lapResetDismiss)))
                 m.addItem(item(L("1분 더"), nil, #selector(addMinute)))
             } else {
-                m.addItem(item(eng.phase == .running ? L("일시정지") : (eng.phase == .paused ? L("계속") : L("시작")), "g", #selector(startPause)))
+                m.addItem(item(eng.phase == .running ? L("일시 정지") : (eng.phase == .paused ? L("계속") : L("시작")), "g", #selector(startPause)))
                 let reset = item(L("초기화"), "e", #selector(lapResetDismiss))
                 reset.isEnabled = eng.phase != .idle
                 m.addItem(reset)
@@ -332,7 +332,7 @@ final class AppController: NSObject, NSMenuDelegate {
             m.addItem(submenu(L("프리셋"), prefs.presets.map { (TimeFormat.spoken($0), String($0), false) }, #selector(startPreset(_:))))
             m.addItem(.separator())
         case .stopwatch:
-            m.addItem(item(eng.swRunning ? L("일시정지") : (eng.stopwatchActive ? L("계속") : L("시작")), "g", #selector(startPause)))
+            m.addItem(item(eng.swRunning ? L("일시 정지") : (eng.stopwatchActive ? L("계속") : L("시작")), "g", #selector(startPause)))
             let lr = item(eng.swRunning ? "LAP" : L("초기화"), "e", #selector(lapResetDismiss))
             lr.isEnabled = eng.stopwatchActive
             m.addItem(lr)
