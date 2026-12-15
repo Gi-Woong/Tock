@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION="${VERSION:-0.4.0}"
-APP="build/Tock.app"
+# .noindex: 개발용 앱이 Spotlight와 앱 목록에 설치된 앱과 함께 두 개로 보이지 않게
+APP="build/app.noindex/Tock.app"
 
 # Apple Silicon + Intel 유니버설 바이너리
 ARCHS=(--arch arm64 --arch x86_64)

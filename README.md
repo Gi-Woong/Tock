@@ -143,9 +143,9 @@ Apple 공증을 받지 않은 앱이라 처음 열 때 macOS가 실행을 막습
 macOS 14 이상, Xcode(Swift 5.9+) 필요.
 
 ```sh
-./scripts/build-app.sh          # build/Tock.app 과 배포용 dmg·zip 생성 (애드혹 서명)
-open build/Tock.app
-open build/Tock.app --args --fullscreen   # 전체화면 시계로 바로 시작
+./scripts/build-app.sh          # build/app.noindex/Tock.app 과 배포용 dmg·zip 생성 (애드혹 서명)
+open build/app.noindex/Tock.app
+open build/app.noindex/Tock.app --args --fullscreen   # 전체화면 시계로 바로 시작
 ```
 
 개발 중에는 `swift build && .build/debug/Tock` 으로도 실행할 수 있습니다.
