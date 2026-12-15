@@ -20,6 +20,7 @@ namespace Tock
         public static int Run(string dir)
         {
             Directory.CreateDirectory(dir);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => { log.Add("CRASH " + e.ExceptionObject); File.WriteAllLines(Path.Combine(dir, "log.txt"), log); };
             try { All(dir); }
             catch (Exception e) { failed++; log.Add("CRASH " + e); }
             log.Add(failed == 0 ? "PASS" : failed + " failed");
@@ -112,10 +113,20 @@ namespace Tock
         // ---- 타이머·스톱워치 ----
 
         static double now = 1.8e9;
+        /// 창 없이 그려 화면 크기에 잘리지 않게 함
+        static RenderTargetBitmap Snap(FrameworkElement v, double scale)
+        {
+            v.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); v.Arrange(new Rect(v.DesiredSize)); v.UpdateLayout();
+            var b = new RenderTargetBitmap((int)Math.Ceiling(v.DesiredSize.Width * scale), (int)Math.Ceiling(v.DesiredSize.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            b.Render(v); b.Freeze();
+            return b;
+        }
+        /// 설정값이 바뀌기 전에 지금 모습을 그림으로 굳힘
+        static FrameworkElement Still(FrameworkElement v) { var b = Snap(v, 1.5); return new Image { Source = b, Width = b.Width, Height = b.Height, Stretch = Stretch.Fill }; }
         static void Show(FrameworkElement v, string path, double scale)
         {
-            var w = new Window { Content = v, SizeToContent = SizeToContent.WidthAndHeight, WindowStyle = WindowStyle.None, ShowInTaskbar = false };
-            w.Show(); Pump(400); Save(v, path, scale); w.Close();
+            var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(Snap(v, scale)));
+            using (var f = File.Create(path)) e.Save(f);
         }
         static void Eq(object got, object want, string what) => Check(Equals(got, want), what + ": " + (got ?? "null") + " != " + (want ?? "null"));
 
@@ -160,7 +171,7 @@ namespace Tock
                 var t = new ClockTime(new DateTime(2026, 12, 14, 16, 42, 16), p); var l = new ClockLayout(p, t, size);
                 Check(l.DateW <= l.Width - l.Px * 2 + .5, what + " row width");
                 Check(l.DayW + l.HmW + (t.Small != null ? l.H * .22 + l.SecW : 0) <= l.Width - l.Px * 2 + .5, what + " digits width");
-                var v = new ClockView { Margin = new Thickness(8) }; v.Update(p, t, l); all.Children.Add(v);
+                var v = new ClockView { Margin = new Thickness(8) }; v.Update(p, t, l); all.Children.Add(Still(v));
             }
             foreach (var digital in new[] { true, false })
             {
@@ -205,8 +216,9 @@ namespace Tock
                             {
                                 var v = new LapsView(); v.Update(list, m);
                                 var cv = new ClockView(); cv.Update(p, t, l);
-                                var s = new StackPanel { Margin = new Thickness(8) }; s.Children.Add(cv); v.Margin = new Thickness(0, 4, 0, 0); s.Children.Add(v); sheet.Children.Add(s);
+                                var s = new StackPanel { Margin = new Thickness(8) }; s.Children.Add(cv); v.Margin = new Thickness(0, 4, 0, 0); s.Children.Add(v);
                                 if (c.name == "120 laps") Scrolling(v, list, p, size, l.Width);
+                                sheet.Children.Add(Still(s));
                             }
                             eng.SwStartPause(); eng.SwLapReset();
                         }
@@ -224,7 +236,7 @@ namespace Tock
                 p.Mode = Mode.Stopwatch; eng.SwStartPause(); for (int i = 0; i < 9; i++) { now += 7 + i * 3 % 5; eng.SwLapReset(); }
                 Put(); var lv = new LapsView(); var wide = new ClockLayout(p, new ClockTime(DateTime.Now, p), 36).Width; lv.Update(eng.LapSplits(), new LapsMetrics(p, eng.LapSplits(), 36, wide)); lv.HorizontalAlignment = HorizontalAlignment.Left; s.Children.Add(lv);
                 eng.SwStartPause(); eng.SwLapReset();
-                langs.Children.Add(s);
+                langs.Children.Add(Still(s));
 
                 p.Recents = new[] { 5077, 90061, 45 };
                 var w = new TimerSetupWindow(l.Id == "en"); w.Show(); Pump(120);

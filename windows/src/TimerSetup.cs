@@ -40,7 +40,7 @@ namespace Tock
                 var g = new UniformGrid { Columns = 3, Margin = new Thickness(-3) };
                 foreach (var v in values)
                 {
-                    var b = new Button { Style = (Style)Resources["Chip"], Margin = new Thickness(3), Content = new TextBlock { Text = TimeFormat.Spoken(v) } };
+                    var b = new Button { Style = (Style)Resources["Chip"], Margin = new Thickness(3), Content = Skin.Fit(TimeFormat.Spoken(v)) };
                     b.Click += (x, e) => Begin(v);
                     g.Children.Add(b);
                 }
@@ -77,6 +77,8 @@ namespace Tock
 
         double? Value() => field.Text.Trim() == "" ? TimerEngine.I.Duration : TimeFormat.Parse(field.Text);
         void Begin(double v) { Dismiss(); TimerEngine.I.SetDuration(v, true); }
+        // 닫히는 중에 Deactivated 가 와서 Close 를 또 부르면 예외가 나므로, 어떤 경로로 닫혀도 먼저 표시
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e) { closing = true; base.OnClosing(e); }
         void Dismiss() { if (closing) return; closing = true; Close(); }
 
         public void ShowNear(Window clock)

@@ -127,6 +127,8 @@ namespace Tock
             };
             return b;
         }
+        /// 칸보다 길면 글자를 줄임
+        public static FrameworkElement Fit(string s, double size = 12.5) => new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, Child = new TextBlock { Text = s, FontSize = size } };
         public static string PreAlertList(Prefs p) => string.Join(" · ", p.PreAlerts.OrderBy(v => v).Select(TimeFormat.Before));
     }
 
@@ -394,7 +396,7 @@ namespace Tock
                 AutomationName(x, TimeFormat.Spoken(v) + " ×");
                 x.Click += (s, e) => p.Presets = p.Presets.Where(q => q != v).ToArray();
                 DockPanel.SetDock(x, Dock.Right); d.Children.Add(x);
-                d.Children.Add(new TextBlock { Text = TimeFormat.Spoken(v), FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(9, 0, 0, 0) });
+                var name = Skin.Fit(TimeFormat.Spoken(v)); name.VerticalAlignment = VerticalAlignment.Center; name.HorizontalAlignment = HorizontalAlignment.Left; name.Margin = new Thickness(9, 0, 0, 0); d.Children.Add(name);
                 chips.Children.Add(new Border { Background = control, BorderBrush = line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Margin = new Thickness(4), Child = d });
             }
             var add = new DockPanel { Margin = new Thickness(16, 10, 14, 10) };

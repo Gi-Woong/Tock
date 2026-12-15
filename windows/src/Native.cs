@@ -96,8 +96,31 @@ namespace Tock
             return new RECT { L = a.Left, T = a.Top, R = a.Right, B = a.Bottom };
         }
         public static bool Down(int vk) => GetAsyncKeyState(vk) < 0;
-        /// 지금 눌려 있거나 지난 호출 이후 눌린 적이 있음 (폴링 사이의 짧은 클릭도 잡음)
-        public static bool Clicked(int vk) => (GetAsyncKeyState(vk) & 0x8001) != 0;
+
+        // ---- 화면 어디서든 마우스를 누르면 알려 줌 (캡슐이 열려 있는 동안만 켬) ----
+        delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
+        [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, HookProc p, IntPtr module, uint thread);
+        [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr w, IntPtr l);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+        static IntPtr hook;
+        static Action<POINT> onPress;
+        static readonly HookProc proc = (code, w, l) =>   // 정적 필드로 잡아 두어 수거되지 않게 함
+        {
+            int m = w.ToInt32();
+            if (code >= 0 && (m == 0x201 || m == 0x204 || m == 0x207))
+            {
+                var at = (POINT)Marshal.PtrToStructure(l, typeof(POINT)); var f = onPress;
+                if (f != null) System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(f, at);   // 훅은 바로 돌려줘야 하므로 처리는 나중에
+            }
+            return CallNextHookEx(IntPtr.Zero, code, w, l);
+        };
+        public static void WatchPresses(Action<POINT> f)
+        {
+            onPress = f;
+            if (f != null && hook == IntPtr.Zero) hook = SetWindowsHookEx(14, proc, GetModuleHandle(null), 0);
+            else if (f == null && hook != IntPtr.Zero) { UnhookWindowsHookEx(hook); hook = IntPtr.Zero; }
+        }
     }
 
     /// 전역 단축키. 보통 Ctrl+Alt+키, 그 조합으로 글자를 입력하는 자판에서는 Shift 를 더해 입력을 막지 않는다

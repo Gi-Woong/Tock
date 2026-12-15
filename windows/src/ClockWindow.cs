@@ -121,8 +121,7 @@ namespace Tock
         readonly ClockView view = new ClockView();
         readonly FloatingWindow island = new FloatingWindow(), toolbar = new FloatingWindow(), laps = new FloatingWindow();
         readonly LapsView lapsView = new LapsView();
-        readonly DispatcherTimer tick = new DispatcherTimer(DispatcherPriority.Render), hideTool = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) },
-            outside = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        readonly DispatcherTimer tick = new DispatcherTimer(DispatcherPriority.Render), hideTool = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         bool active, placed, dismissed;
         double shownFont = 40;
         string lapsKey;
@@ -141,7 +140,6 @@ namespace Tock
             Content = view;
             tick.Tick += (s, e) => Draw();
             hideTool.Tick += (s, e) => { hideTool.Stop(); toolbar.Hide(); };
-            outside.Tick += (s, e) => CheckOutside();
             view.MouseEnter += (s, e) => Hover(true);
             view.MouseLeave += (s, e) => { Hover(false); if (!pressed) Cursor = Cursors.Arrow; };
             toolbar.MouseEnter += (s, e) => Hover(true);
@@ -164,7 +162,7 @@ namespace Tock
             if (p.Locked) active = false;
             if (!show)
             {
-                active = false; tick.Stop(); outside.Stop();
+                active = false; tick.Stop(); Native.WatchPresses(null);
                 island.Hide(); toolbar.Hide(); laps.Hide(); Hide();
                 return;
             }
@@ -291,9 +289,9 @@ namespace Tock
             {
                 if (!island.IsVisible) island.Show();
                 island.RaiseTopmost();
-                if (!outside.IsEnabled) { Native.Clicked(1); Native.Clicked(2); outside.Start(); }   // 예전 클릭 기록을 비우고 시작
+                Native.WatchPresses(PressedAt);
             }
-            else { island.Hide(); outside.Stop(); }
+            else { island.Hide(); Native.WatchPresses(null); }
             if (p.Locked) toolbar.Hide();
             PlaceRow();
         }
@@ -359,11 +357,8 @@ namespace Tock
         }
 
         /// 시계 밖을 클릭하면 캡슐을 닫음
-        void CheckOutside()
+        void PressedAt(Native.POINT c)
         {
-            // | 로 둘 다 호출해 양쪽 버튼의 '눌린 적 있음' 표시를 함께 비움
-            if (!(Native.Clicked(1) | Native.Clicked(2))) return;
-            var c = Native.Cursor();
             foreach (var w in new Window[] { this, island, toolbar, laps }) if (w.IsVisible && w.Frame().Has(c)) return;
             SetActive(false);
         }
