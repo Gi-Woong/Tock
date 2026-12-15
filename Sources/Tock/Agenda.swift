@@ -356,6 +356,11 @@ final class AgendaInputPanel: ClockPanel {
         state.keyboard = false
     }
     func takeKeyboard() { clicked = true; makeKey() }
+    weak var field: NSTextField?
+    func startWriting() {
+        guard let field, field.currentEditor() == nil else { return }
+        makeFirstResponder(field)
+    }
     /// 수정하려고 불러온 글의 끝에 커서를 둠 (전체 선택이면 한 글자만 쳐도 지워짐)
     func caretToEnd() {
         guard let t = firstResponder as? NSTextView else { return }
@@ -408,7 +413,6 @@ struct AgendaInputView: View {
     @State private var note: String?      // 저장됨 · 왜 안 되는지
     @State private var noteID = 0
     @State private var fresh: String?     // 방금 저장한 줄
-    @FocusState private var focused: Bool
 
     private var size: CGFloat { AgendaListMetrics.fontSize(prefs) }
     private var arrowWidth: CGFloat { max(size * 1.7, 22) }
@@ -439,7 +443,7 @@ struct AgendaInputView: View {
         .frame(width: width, alignment: .leading)
         .background(plate(th))
         .environment(\.colorScheme, th.isLight ? .light : .dark)
-        .onChange(of: state.keyboard) { focused = state.keyboard }
+        .onChange(of: state.keyboard) { if state.keyboard { panel?.startWriting() } }
         .onChange(of: text) { if !text.isEmpty { note = nil } }
         .onChange(of: message) { resized() }
         .onChange(of: state.opened) { resized() }
@@ -473,14 +477,9 @@ struct AgendaInputView: View {
     // MARK: 입력 줄
 
     @ViewBuilder private func field(_ th: Theme, left: Int) -> some View {
-        TextField("", text: $text)
-            .labelsHidden().textFieldStyle(.plain)
-            .font(Font(Fonts.pretendard(size, weight: .medium)))
-            .foregroundStyle(th.fg).tint(th.fg)
-            .focused($focused)
-            .onSubmit(save)
-            .onExitCommand(perform: escape)
-            .accessibilityLabel(L("일정 적기…"))
+        AgendaTextField(text: $text, font: Fonts.pretendard(size, weight: .medium), color: NSColor(th.fg), label: L("일정 적기…"),
+                        submit: save, escape: escape, made: { panel?.field = $0 })
+            .frame(height: (size * 1.25).rounded())
             // 기본 안내 글자는 시스템 밝기를 따라가서 테마와 어긋나므로 직접 그림
             .overlay(alignment: .leading) {
                 if text.isEmpty {
@@ -568,7 +567,7 @@ struct AgendaInputView: View {
         note = nil
         text = stamp + " " + e.title
         panel?.takeKeyboard()
-        focused = true
+        panel?.startWriting()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { panel?.caretToEnd() }
     }
 
@@ -583,7 +582,6 @@ struct AgendaInputView: View {
         if text.trimmingCharacters(in: .whitespaces).isEmpty { editing = nil; text = ""; panel?.giveBackKeyboard(); return }
         guard let p = parsed else {
             show(AgendaParser.repeats(text) ? L("반복 일정은 아직 지원하지 않습니다.") : L("시각과 이름이 모두 필요합니다."), for: 4)
-            DispatchQueue.main.async { focused = true }
             return
         }
         let id: String
@@ -600,7 +598,7 @@ struct AgendaInputView: View {
         fresh = id
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if fresh == id { fresh = nil } }
         // 목록을 펼쳐 놓았으면 이어서 적을 수 있게 키보드를 그대로 둠
-        if state.opened { DispatchQueue.main.async { focused = true } } else { panel?.giveBackKeyboard() }
+        if !state.opened { panel?.giveBackKeyboard() }
     }
 
     private func show(_ s: String, for t: TimeInterval) {
@@ -608,6 +606,91 @@ struct AgendaInputView: View {
         let id = noteID
         note = s
         DispatchQueue.main.asyncAfter(deadline: .now() + t) { if noteID == id { note = nil } }
+    }
+}
+
+/// 한 줄 입력란. SwiftUI 의 TextField 와 달리 조합 중인 한글도 바로 text 에 들어옴
+struct AgendaTextField: NSViewRepresentable {
+    @Binding var text: String
+    var font: NSFont
+    var color: NSColor
+    var label: String
+    var submit: () -> Void
+    var escape: () -> Void
+    var made: (NSTextField) -> Void
+
+    final class Field: NSTextField {
+        var tint: NSColor = .labelColor
+        var typed: (String) -> Void = { _ in }
+        override func becomeFirstResponder() -> Bool {
+            let ok = super.becomeFirstResponder()
+            styleEditor()
+            watch()
+            return ok
+        }
+        /// 한글을 조합하는 동안에는 textDidChange 가 오지 않아서 글자 저장소를 지켜봄
+        private var watcher: Any?
+        private func watch() {
+            unwatch()
+            guard let e = currentEditor() as? NSTextView, let storage = e.textStorage else { return }
+            watcher = NotificationCenter.default.addObserver(forName: NSTextStorage.didProcessEditingNotification, object: storage, queue: nil) { [weak self] _ in
+                if storage.editedMask.contains(.editedCharacters) { self?.typed(storage.string) }
+            }
+        }
+        private func unwatch() { watcher.map(NotificationCenter.default.removeObserver); watcher = nil }
+        override func textDidEndEditing(_ notification: Notification) { unwatch(); super.textDidEndEditing(notification) }
+        deinit { unwatch() }
+        func styleEditor() {
+            guard let e = currentEditor() as? NSTextView else { return }
+            e.insertionPointColor = tint
+            e.selectedTextAttributes = [.backgroundColor: tint.withAlphaComponent(0.3)]
+            e.markedTextAttributes = [.foregroundColor: tint, .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: tint]
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: AgendaTextField
+        init(_ p: AgendaTextField) { parent = p }
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+            switch sel {
+            case #selector(NSResponder.insertNewline(_:)): parent.submit()
+            case #selector(NSResponder.cancelOperation(_:)): parent.escape()
+            default: return false
+            }
+            return true
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> Field {
+        let f = Field()
+        f.isBordered = false
+        f.drawsBackground = false
+        f.focusRingType = .none
+        f.usesSingleLineMode = true
+        f.lineBreakMode = .byClipping
+        f.cell?.isScrollable = true
+        f.delegate = context.coordinator
+        f.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return f
+    }
+
+    func updateNSView(_ f: Field, context: Context) {
+        context.coordinator.parent = self
+        f.typed = { context.coordinator.parent.text = $0 }
+        if f.font != font { f.font = font }
+        if f.textColor != color { f.textColor = color }
+        f.tint = color
+        f.setAccessibilityLabel(label)
+        if let e = f.currentEditor() as? NSTextView {
+            f.styleEditor()
+            if e.string != text {
+                if e.hasMarkedText() { e.inputContext?.discardMarkedText(); e.unmarkText() }
+                e.string = text
+            }
+        } else if f.stringValue != text { f.stringValue = text }
+        made(f)
     }
 }
 
