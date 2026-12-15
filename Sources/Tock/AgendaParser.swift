@@ -52,7 +52,8 @@ struct AgendaParser {
 
     private static let koHours = ["한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10, "열한": 11, "열두": 12]
     private static let koMinutes = ["오": 5, "십": 10, "십오": 15, "이십": 20, "이십오": 25, "삼십": 30, "삼십오": 35, "사십": 40, "사십오": 45, "오십": 50, "오십오": 55]
-    private static let koDays = ["하루": 1, "이틀": 2, "사흘": 3, "나흘": 4, "열흘": 10, "보름": 15, "일주일": 7]
+    private static let koDays = ["하루": 1, "이틀": 2, "사흘": 3, "나흘": 4, "닷새": 5, "엿새": 6, "이레": 7, "여드레": 8, "아흐레": 9, "열흘": 10, "보름": 15, "일주일": 7,
+                                  "이일": 2, "삼일": 3, "사일": 4, "오일": 5, "육일": 6, "칠일": 7, "팔일": 8, "구일": 9, "십일": 10]
     private static let enNumbers = ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
                                     "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "forty-five": 45, "fifty": 50]
     private static let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
@@ -210,21 +211,25 @@ struct AgendaParser {
         }
 
         // N일 뒤, N주 뒤
-        if let g = take(#"(?<![\p{L}\d])(?:(\d{1,3})\s*일|(하루|이틀|사흘|나흘|열흘|보름|일주일))\s*(?:뒤|후)"# + p) {
-            return .found(add(.day, Int(g[1]) ?? Self.koDays[g[2]] ?? 0), fixed: true)
+        let later = #"\s*(?:뒤|후|있다가?|이따가?|지나서)"#
+        if let g = take(#"(?<![\p{L}\d])(?:(\d{1,3})\s*일|("# + Self.koDays.keys.sorted { $0.count > $1.count }.joined(separator: "|") + "))" + later + p) {
+            let d = add(.day, Int(g[1]) ?? Self.koDays[g[2]] ?? 0)
+            dropWeekday(of: d)
+            return .found(d, fixed: true)
         }
-        if let g = take(#"(?<!\p{L})in\s+(\d{1,3}|an?|"# + Self.enN + #")\s+(day|week|month)s?(?!\p{L})"#) {
-            let n = Self.number(g[1]) ?? 0, u = g[2].lowercased()
+        let count = #"(\d{1,3}|(?:a\s+)?couple(?:\s+of)?|an?|"# + Self.enN + #")\s+(day|week|month)s?"#
+        if let g = take(#"(?<!\p{L})in\s+"# + count + #"(?!\p{L})"#) ?? take(#"(?<![\p{L}\d])"# + count + #"\s+(?:from\s+(?:now|today)|later)(?!\p{L})"#) {
+            let n = g[1].lowercased().contains("couple") ? 2 : Self.number(g[1]) ?? 0, u = g[2].lowercased()
             return .found(u == "day" ? add(.day, n) : u == "week" ? add(.day, n * 7) : add(.month, n), fixed: true)
         }
-        if let g = take(#"(?<![\p{L}\d])(\d{1,2}|한|두|세)\s*(?:달|개월)\s*(?:뒤|후)"# + p) { return .found(add(.month, Self.number(g[1]) ?? 0), fixed: true) }
+        if let g = take(#"(?<![\p{L}\d])(\d{1,2}|한|두|세)\s*(?:달|개월)"# + later + p) { return .found(add(.month, Self.number(g[1]) ?? 0), fixed: true) }
 
         // 주 (월요일 시작) + 요일
         var week: Int?
         if take(#"(?<!\p{L})(?:다다음|다담)\s*주"# + p) != nil || take(#"(?<!\p{L})(?:the\s+)?week\s+after\s+next(?!\p{L})"#) != nil { week = 2 }
         else if take(#"(?<!\p{L})(?:다음\s*주|담\s*주|내주|차주)"# + p) != nil || take(#"(?<!\p{L})next\s+week(?!\p{L})"#) != nil { week = 1 }
         else if take(#"(?<!\p{L})(?:이번\s*주|금주)"# + p) != nil || take(#"(?<!\p{L})this\s+week(?!\p{L})"#) != nil { week = 0 }
-        else if let g = take(#"(?<![\p{L}\d])(\d{1,2}|한|두|세)\s*주(?:일)?\s*(?:뒤|후)"# + p) { week = Self.number(g[1]) }
+        else if let g = take(#"(?<![\p{L}\d])(\d{1,2}|한|두|세)\s*주(?:일)?"# + later + p) { week = Self.number(g[1]) }
 
         var weekday: Int?   // 월 0 … 일 6
         if let g = take(#"(?:(이번|다음|오는)\s*)?(?<!\p{L})([월화수목금토일])(?:요일|욜)"# + p) {
@@ -246,8 +251,8 @@ struct AgendaParser {
 
         // 오늘, 내일
         if take(#"(?<!\p{L})(?:on\s+)?(?:the\s+)?day\s+after\s+tomorrow(?!\p{L})"#) != nil { return .found(add(.day, 2), fixed: true) }
-        for (word, n) in [("글피", 3), (L("모레"), 2), ("내일모레", 2), ("낼모레", 2), ("모레", 2), (L("내일"), 1), ("내일", 1), ("낼", 1), ("tomorrow", 1), ("tmrw", 1), (L("오늘"), 0), ("오늘", 0), ("today", 0)]
-        where take(#"(?:(?<!\p{L})(?:for|by)\s+)?(?<!\p{L})"# + NSRegularExpression.escapedPattern(for: word) + p) != nil {
+        for (word, n) in [("그글피", 4), ("글피", 3), ("내일 모레", 2), ("낼 모레", 2), (L("모레"), 2), ("내일모레", 2), ("낼모레", 2), ("모레", 2), (L("내일"), 1), ("내일", 1), ("낼", 1), ("명일", 1), ("익일", 1), ("tomorrow", 1), ("tmrw", 1), (L("오늘"), 0), ("오늘", 0), ("today", 0)]
+        where take(#"(?:(?<!\p{L})(?:for|by)\s+)?(?<!\p{L})"# + NSRegularExpression.escapedPattern(for: word).replacingOccurrences(of: " ", with: #"\s+"#) + p) != nil {
             dropWeekday(of: add(.day, n))
             return .found(add(.day, n), fixed: true)
         }
