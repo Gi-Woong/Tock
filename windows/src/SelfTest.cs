@@ -94,11 +94,12 @@ namespace Tock
 
             p.Progress = false; p.Millis = false;
             Timers(dir, p);
+            Plans(dir, p);
 
             // 설정 화면: 잘리는 글자가 없는지
             p.ThemeName = "Red LED"; p.H12 = true; p.Millis = false;
             foreach (var l in Lang.All)
-                for (int tab = 0; tab < 6; tab++)
+                for (int tab = 0; tab < 7; tab++)
                 {
                     p.AppLang = l.Id;
                     var s = new SettingsWindow(l.Id == "en") { Height = 1150 };
@@ -247,6 +248,101 @@ namespace Tock
             }
             Show(langs, Path.Combine(dir, "timer-languages.png"), 1.5);
             eng.Reset(); p.Mode = Mode.Clock; p.Digital = true; Clk.Now = real;
+        }
+
+        // ---- 일정 ----
+
+        static void Plans(string dir, Prefs p)
+        {
+            // 맥 버전이 내놓은 답과 같은지 (windows/tests/agenda.tsv: 언어, 시, 글, 답, 제안)
+            var cases = Path.Combine("windows", "tests", "agenda.tsv");
+            Check(File.Exists(cases), "agenda cases missing");
+            int n = 0, wrong = 0;
+            if (File.Exists(cases))
+                foreach (var r in File.ReadAllLines(cases).Select(x => x.Split('\t')))
+                {
+                    p.AppLang = r[0]; AgendaParser.Word = L10n.Get;
+                    bool first = r[0] != "de", pm = r[0] == "ko" || r[0] == "en"; var at = new DateTime(2026, 12, 15, int.Parse(r[1]), 40, 12);
+                    var q = new AgendaParser(at, first, pm); var a = q.Parse(r[2]); const string f = "yyyy-MM-dd HH:mm"; var inv = System.Globalization.CultureInfo.InvariantCulture;
+                    var got = a is (string t, DateTime d) ? d.ToString(f, inv) + "|" + (q.End is DateTime e ? e.ToString(f, inv) : "-") + "|" + t : "nil";
+                    var sug = string.Join(",", new AgendaSuggest { Now = at, Lang = r[0], H24 = r[1] == "20", GuessPM = pm, MonthFirst = first, Recent = new[] { "회고" }, L = L10n.Get, Short = x => x.ToString("yyMMdd", inv) }.For(r[2]).Select(x => x.Insert + (x.ReplacesLast ? "<" : "")));
+                    n++;
+                    if (got == r[3] && sug == r[4]) continue;
+                    if (++wrong <= 20) log.Add("  " + string.Join(" ", r) + " -> " + got + " " + sug);
+                }
+            Eq(wrong, 0, "agenda parser"); log.Add("agenda cases " + n);
+
+            // 저장 · 수정 · 삭제 · 되돌리기
+            var real = Clk.Now; Clk.Now = () => now; now = 1797310800;   // 2026-12-15 05:00 UTC
+            p.AppLang = "ko"; p.ZoneId = "Asia/Seoul"; p.Mode = Mode.Clock; p.H12 = false; p.ShowAgenda = true; p.ShowDate = false;
+            var g = Agenda.I; double At(int h, int m = 0) => Agenda.Unix(new DateTime(2026, 12, 15, h, m, 0));
+            foreach (var x in g.Items.ToList()) g.Remove(x.Id);
+            g.UndoRemove();
+            Eq(g.Items.Count, 0, "no events");
+            Eq(Agenda.Wall(now).ToString("yyyy-MM-dd HH:mm"), "2026-12-15 14:00", "wall clock");
+            var odd = "a|b;c\\p 회의"; var id = g.Add(odd, At(16), At(17)); g.Add("점심", At(12)); g.Add("출장", At(16) + 2 * 86400);
+            g.Load();
+            Eq(string.Join(",", g.Items.Select(x => x.Title)), "점심," + odd + ",출장", "titles survive saving"); Eq(g.Items[1].End, (double?)At(17), "end survives saving");
+            var (today, later) = g.Rows(now); Eq(today.Count + " " + later.Count, "2 1", "today and later");
+            id = g.Items[1].Id; g.Remove(id); Eq(g.Items.Count, 2, "removed"); Check(g.Rows(now).today.Any(r => r.Gone), "removed row stays for undo"); g.UndoRemove(); Eq(g.Items.Count, 3, "undo");
+            g.Update(id, "주간 회의", At(15, 32), At(16, 30));
+            string Lines() => string.Join(" / ", g.Lines(now).Select(l => l.Label + " " + l.Time + " " + l.Title + " " + l.Left));
+            Eq(Lines(), "다음 15:32 주간 회의 1시간 32분 후", "next event");
+            p.AgendaDigits = true; Eq(Lines(), "다음 15:32 주간 회의 1:32 후", "digits"); p.AgendaSeconds = true; now += 5; Eq(Lines(), "다음 15:32 주간 회의 1:31:55 후", "seconds");
+            now = At(15, 45); Eq(Lines(), "지금 ~16:30 주간 회의 45:00 남음", "running event"); p.AgendaDigits = p.AgendaSeconds = false;
+            now = At(14); Eq(Agenda.Editable(At(16) + 2 * 86400), "12/17 16:00", "editable"); Eq(Agenda.ShortDay(new DateTime(2026, 12, 17)), "12.17(목)", "short day");
+            foreach (var x in g.Items.ToList()) { g.Remove(x.Id); }
+            Eq(g.Lines(now).Count, 0, "empty");
+
+            // 시계에 그린 줄과 입력란: 언어 × 서체
+            var all = new WrapPanel { Width = 1700, Background = Brushes.Gray };
+            foreach (var digital in new[] { true, false })
+                foreach (var l in Lang.All)
+                    foreach (var size in new[] { 24.0, 48, 90 })
+                    {
+                        p.AppLang = l.Id; p.Digital = digital;
+                        foreach (var x in g.Items.ToList()) g.Remove(x.Id);
+                        g.Add("Weekly design review with the whole team", At(13, 30), At(15)); g.Add(L10n.Get("회의"), At(16));
+                        var t = new ClockTime(new DateTime(2026, 12, 15, 14, 0, 0), p); var lay = new ClockLayout(p, t, size);
+                        var what = l.Id + " agenda " + size;
+                        Check(lay.Agenda != null && lay.Agenda.Lines.Count >= 2, what + " lines"); Check(lay.Agenda.Width <= lay.Width - lay.Px * 2 + 1, what + " width");
+                        if (size != 48) continue;
+                        var v = new ClockView { Margin = new Thickness(8) }; v.Update(p, t, lay); all.Children.Add(Still(v));
+                    }
+            Show(all, Path.Combine(dir, "agenda-clock.png"), 1.5);
+
+            p.Digital = true;
+            foreach (var l in Lang.All)
+            {
+                p.AppLang = l.Id;
+                foreach (var x in g.Items.ToList()) g.Remove(x.Id);
+                g.Add("Standup", At(9)); g.Add("Weekly design review with the whole team", At(13, 30), At(15)); g.Add(L10n.Get("회의"), At(16)); g.Add("Trip", At(8) + 2 * 86400); g.Add("Gym", At(19) + 5 * 86400);
+                g.Remove(g.Items[2].Id);
+                foreach (var (name, text, open, typing, w) in new[] { ("closed", "", false, false, 300.0), ("typing", "15:00 Sam", false, true, 300.0), ("start", "", false, true, 300.0), ("open", "", true, false, 300.0), ("narrow", "16:00", true, true, AgendaInput.MinWidthOpen) })
+                {
+                    var s = new AgendaInput(); s.Show(); s.Test(text, open, typing); s.Update(w, 48);
+                    var h = s.BaseHeight + s.ListHeight; s.Shape(h, 48); s.Width = w; s.Height = h; Pump(60);
+                    var what = l.Id + " input " + name;
+                    Check(h > 20 && h < 500, what + " height " + h); Check(!typing || s.Capsules > 0 || name == "typing", what + " capsules");
+                    if (name == "typing") Check(s.Message.StartsWith("= ") && s.Message.Contains("Sam"), what + " preview: " + s.Message);
+                    if (new[] { "ko", "en", "de", "th" }.Contains(l.Id)) Save((FrameworkElement)s.Content, Path.Combine(dir, "agenda-" + l.Id + "-" + name + ".png"), 2);
+                    s.Close();
+                }
+            }
+
+            // 입력란 동작
+            p.AppLang = "ko"; p.ShowAgenda = false;
+            foreach (var x in g.Items.ToList()) g.Remove(x.Id);
+            var box = new AgendaInput(); box.Show(); box.Resized += () => box.Update(300, 48);
+            box.Test("오후 3시에 선우와 회의", true, true); box.Key1(System.Windows.Input.Key.Enter);
+            Eq(g.Items.Count, 1, "enter saves"); Eq(g.Items[0].Title, "선우와 회의", "saved title"); Eq(g.Items[0].Start, At(15), "saved time"); Check(p.ShowAgenda, "saving shows events on the clock"); Eq(box.Value, "", "field cleared"); Check(box.Message.StartsWith("✓"), "saved message");
+            box.EditFirst(); Eq(box.Value, "15:00 선우와 회의", "edit fills the field"); box.Key1(System.Windows.Input.Key.Escape); Eq(box.Value, "", "escape clears"); Eq(g.Items[0].Title, "선우와 회의", "escape keeps the event");
+            box.Test("회의", true, true); box.Key1(System.Windows.Input.Key.Enter); Eq(g.Items.Count, 1, "no time, not saved"); Check(box.Message.Length > 3, "reason shown");
+            box.Test("내", true, true); box.Key1(System.Windows.Input.Key.Tab); Eq(box.Value, "내일 ", "tab completes");
+            box.Close();
+            foreach (var x in g.Items.ToList()) g.Remove(x.Id);
+            g.UndoRemove(); foreach (var x in g.Items.ToList()) g.Remove(x.Id);
+            p.ShowAgenda = false; p.ZoneId = ""; Clk.Now = real;
         }
 
         static void Scrolling(LapsView v, List<Lap> list, Prefs p, double size, double width)

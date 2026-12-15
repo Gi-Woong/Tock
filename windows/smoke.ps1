@@ -24,7 +24,7 @@ public static class W {
 New-Item shots -ItemType Directory -Force | Out-Null
 $exe = (Resolve-Path out/Tock.exe).Path
 $cfg = "$env:APPDATA\Tock"; New-Item $cfg -ItemType Directory -Force | Out-Null
-"hideInScreenShare=0`nshowDate=1`nfontSize=70`nappLang=ko`ndateLang=en" | Set-Content "$cfg\settings.ini" -Encoding ascii
+"hideInScreenShare=0`nagendaInput=0`nshowDate=1`nfontSize=70`nappLang=ko`ndateLang=en" | Set-Content "$cfg\settings.ini" -Encoding ascii
 $script:n = 0
 function Shot($name) { $b = [Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save("$pwd\shots\live-$name.png"); $g.Dispose(); $i.Dispose() }
 function Say($m) { Write-Host $m; Add-Content shots/smoke.txt $m }
@@ -115,5 +115,31 @@ Hot 0x45; Expect ((Ini 'tm.phase') -eq 'Idle') 'Ctrl+Alt+E stops the alert'
 Hot 0x46; Start-Sleep 1; Shot 'timer-fullscreen'; [W]::Keys(0x1B); Start-Sleep 1
 [W]::Move($c[0]+60, $c[1]+40); [W]::Right(); Start-Sleep 1; Shot 'timer-menu'; [W]::Keys(0x1B)
 Expect (-not $app.HasExited -and -not (Test-Path "$cfg\crash.log")) 'no crash'
+Stop-Process $app.Id
+
+# ---- 일정: 입력 → 목록 → 되돌리기 → 잠금 ----
+[W]::Move(40, 600)
+"hideInScreenShare=0`nfontSize=60`nappLang=en`nposX=300`nposY=200" | Set-Content "$cfg\settings.ini" -Encoding ascii
+Remove-Item "$cfg\crash.log" -ErrorAction SilentlyContinue
+$app = Start-Process $exe -PassThru; Start-Sleep 4
+$r = @(All); Say ("agenda: " + ((Rects) -join ' | ')); Expect ($r.Count -eq 2) 'the event field is under the clock'
+$c = @($r | Where-Object { $_[0] -eq 300 -and $_[1] -eq 200 })[0]; $i = @($r | Where-Object { $_[1] -ne 200 })[0]
+Expect ($c -and $i -and $i[2] -eq $c[2] -and $i[0] -eq $c[0] -and $i[1] -ge $c[1]+$c[3]+3 -and $i[1] -le $c[1]+$c[3]+8) 'the field has the width of the clock'
+[W]::Move($i[0]+40, $i[1]+[int]($i[3]/2)); [W]::Down(); [W]::Up(); Start-Sleep 1; Shot 'agenda-typing'
+[Windows.Forms.SendKeys]::SendWait('tomorrow 3pm Lunch with Sam'); Start-Sleep 1; Shot 'agenda-typed'; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 1
+$v = Ini 'agenda.items'; Say "items $v"; Expect ($v -match '^\d+\|\|Lunch with Sam$') 'typing and Enter saves the event'
+Expect ((Ini 'showAgenda') -eq '1') 'the clock shows the event'; Start-Sleep 3; Shot 'agenda-saved'
+$i = @(All | Where-Object { $_[1] -gt 200 -and $_[0] -eq 300 } | Sort-Object { $_[1] })[0]
+[W]::Move($i[0]+$i[2]-18, $i[1]+18); [W]::Down(); [W]::Up(); Start-Sleep 1; Shot 'agenda-list'
+$o = @(All | Where-Object { $_[1] -gt 200 -and $_[0] -eq 300 } | Sort-Object { $_[1] })[0]; Say "list $o"; Expect ($o[3] -gt $i[3] + 60) 'the arrow opens the list'
+# 마지막 줄의 ✕ → 사라짐, 되돌리기 → 돌아옴
+$y = $o[1]+$o[3]-18; [W]::Move($o[0]+80, $y); Start-Sleep -Milliseconds 400; Shot 'agenda-hover'; [W]::Move($o[0]+$o[2]-20, $y); [W]::Down(); [W]::Up(); Expect ((Ini 'agenda.items') -eq '') 'the x deletes the event'
+Shot 'agenda-undo'; [W]::Move($o[0]+$o[2]-28, $y); [W]::Down(); [W]::Up(); Expect ((Ini 'agenda.items') -match 'Lunch') 'undo brings it back'
+# 잠그면 입력란이 사라지고 자물쇠만, 두 번 클릭하면 풀림
+[W]::Move(40, 600); Start-Sleep 1; Hot 0x4C; Expect ((Ini 'locked') -eq '1') 'locked'; Say ("locked: " + ((Rects) -join ' | ')); Shot 'locked'
+$c = Clock; [W]::Move($c[0]+$c[2]-12, $c[1]+12); [W]::Down(); [W]::Up(); Start-Sleep 1; Expect ((Ini 'locked') -eq '1') 'one click keeps the lock'
+[W]::Down(); [W]::Up(); [W]::Down(); [W]::Up(); Expect ((Ini 'locked') -eq '0') 'a double click on the lock unlocks'
+Expect (-not $app.HasExited -and -not (Test-Path "$cfg\crash.log")) 'no crash with events'
+Stop-Process $app.Id; Start-Sleep 1; $app = Start-Process $exe -PassThru; Start-Sleep 4; Expect ((Ini 'agenda.items') -match 'Lunch') 'events survive a restart'
 Stop-Process $app.Id
 if ($script:n -gt 0) { throw "$($script:n) checks failed" }

@@ -360,7 +360,8 @@ namespace Tock
 
     sealed class ClockLayout
     {
-        public double Fs, H, Hs, Px, Py, AmPmW, DayW, HmW, SecW, DateH, DateW, DateSegH, ProgH, Width, Height, Radius;
+        public double Fs, H, Hs, Px, Py, AmPmW, DayW, HmW, SecW, DateH, DateW, DateSegH, ProgH, Width, Height, Radius, AgendaH;
+        public AgendaText.Fitted Agenda;     // 일정 줄
         public double RowH, IconW, ExtraX;   // 아래 줄: 글자 높이, 앞 아이콘 칸, 뒤(아이콘+글자) 시작 위치
         public bool Row, Bar;
 
@@ -400,10 +401,22 @@ namespace Tock
             }
             Bar = t.Mode == Mode.Timer || t.Mode == Mode.Clock && p.Progress;
             if (Bar) ProgH = t.Mode == Mode.Timer ? H * .2 + Math.Max(H * .12, 4) + H * .06 : H * .32 + Math.Max(H * .30, 11);
-            Width = Math.Ceiling(Math.Max(Px * 2 + AmPmW + DayW + HmW + (t.Small != null ? H * .22 + SecW : 0), Px * 2 + DateW));
-            Height = Math.Ceiling(Py * 2 + H + DateH + ProgH);
-            Radius = Math.Max(.28 * H, 8);
+            var inner = Math.Max(AmPmW + DayW + HmW + (t.Small != null ? H * .22 + SecW : 0), DateW);
+            if (t.Agenda.Count > 0)
+            {
+                // 시계 폭은 그대로 두고 글자를 맞춤. 짧은 제목도 못 들어갈 때만 넓어짐
+                var size = Math.Max(Fs * .27, 9);
+                Agenda = AgendaText.Fit(t.Agenda, size, inner);
+                AgendaH = size * .74 + Math.Max(Fs * .24, 7) + Agenda.Size * 1.35 * (Agenda.Lines.Count - 1);
+                inner = Math.Max(inner, Agenda.Width);
+            }
+            Width = Math.Ceiling(Px * 2 + inner);
+            Height = Math.Ceiling(Py * 2 + H + DateH + AgendaH + ProgH);
+            Radius = RadiusFor(p, Fs);
         }
+
+        /// 시계와 위아래에 붙는 판이 함께 쓰는 모서리. 높이가 낮은 판은 반원까지만
+        public static double RadiusFor(Prefs p, double clockFont, double height = double.PositiveInfinity) => Math.Min(Math.Max(.28 * clockFont * (p.Digital ? .85 : .78), 8), height / 2);
 
         public double DayNum(Prefs p, string day) => p.Digital ? Seg.Width(day, H, p.LetterSpacing) : Glyphs.Digits(day, H, FontWeights.SemiBold, 0, 0, 0, null);
     }
@@ -463,7 +476,7 @@ namespace Tock
         readonly Layer back = new Layer(), main = new Layer();
         readonly Grid glows = new Grid { IsHitTestVisible = false };
         readonly GlowLayer ambient = new GlowLayer();
-        readonly GlowLayer[] wide = Enumerable.Range(0, 6).Select(_ => new GlowLayer()).ToArray(), near = Enumerable.Range(0, 6).Select(_ => new GlowLayer()).ToArray();
+        readonly GlowLayer[] wide = Enumerable.Range(0, 7).Select(_ => new GlowLayer()).ToArray(), near = Enumerable.Range(0, 7).Select(_ => new GlowLayer()).ToArray();
         string dateKey; GeometryGroup dateLit, dateOffCached;
         public bool Chrome = true, Active;
         public double BackgroundOpacity = 1;
@@ -581,6 +594,13 @@ namespace Tock
                 }
                 by += L.DateH;
             }
+            var plan = Group();
+            if (L.Agenda != null)
+            {
+                for (int i = 0; i < L.Agenda.Lines.Count; i++)
+                    plan.Children.Add(Glyphs.Moved(Glyphs.Make(L.Agenda.Lines[i], L.Agenda.Size, FontWeights.Medium, p.UiLang).Geo, L.Px, by + L.AgendaH - L.Agenda.Size * 1.35 * (L.Agenda.Lines.Count - 1 - i)));
+                by += L.AgendaH;
+            }
             if (L.Bar)
             {
                 if (t.Mode == Mode.Timer) TimerBar(p, t, L, by + L.H * .2, prog, progOff, marks);
@@ -591,7 +611,7 @@ namespace Tock
             var dateOpacity = th.Glow && p.Digital ? .85 : 1;
             var extraColor = t.Mode == Mode.Clock ? th.Fg : th.Sec;
             Brush bFg = th.Fg.Alpha(t.Dim).Brush(), bSec = th.Sec.Alpha(t.Dim).Brush(), full = th.Fg.Brush();
-            foreach (var g in new[] { fg, fgOff, sec, secOff, amOff, amPlain, unit, date, dateOff, extra, extraOff, prog, progOff, progGhost, progText, marks, colonDim, colon }) if (!g.IsFrozen) g.Freeze();
+            foreach (var g in new[] { fg, fgOff, sec, secOff, amOff, amPlain, unit, date, dateOff, extra, extraOff, prog, progOff, progGhost, progText, marks, colonDim, colon, plan }) if (!g.IsFrozen) g.Freeze();
 
             main.Draw = dc =>
             {
@@ -610,6 +630,7 @@ namespace Tock
                 dc.DrawGeometry(bSec, null, sec);
                 dc.DrawGeometry(dateColor.Alpha(dateOpacity).Brush(), null, date);
                 dc.DrawGeometry(extraColor.Brush(), null, extra);
+                dc.DrawGeometry(dateColor.Alpha(th.Glow && p.Digital ? .9 : 1).Brush(), null, plan);
                 dc.DrawGeometry(full, null, prog);
                 dc.DrawGeometry(th.Sec.Brush(), null, progText);
                 dc.DrawGeometry(th.Date.Brush(), null, marks);
@@ -643,6 +664,8 @@ namespace Tock
             Glow(3, dateKey, rb, wa, na, (p.Digital ? date : Geometry.Empty, dateColor));
             Glow(4, t.Extra, rb, wa, na, (p.Digital ? extra : Geometry.Empty, extraColor));
             Glow(5, !L.Bar ? "" : t.Mode == Mode.Timer ? Math.Round(t.Bar * 500).ToString() : Math.Round(t.DayFraction * 1000).ToString(), rb, wa, na, (p.Digital ? prog : Geometry.Empty, th.Fg));
+
+            Glow(6, L.Agenda == null ? "" : string.Join("\n", L.Agenda.Lines), Math.Max((L.Agenda?.Size ?? 0) * .05, .5), wa, na, (p.Digital ? plan : Geometry.Empty, dateColor));
 
             back.InvalidateVisual(); main.InvalidateVisual();
         }

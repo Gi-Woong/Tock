@@ -21,7 +21,7 @@ namespace Tock
         Forms.NotifyIcon tray;
         Icon appIcon, timeIcon;
         HwndSource sink;
-        readonly DispatcherTimer trayTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }, alarm = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        readonly DispatcherTimer trayTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }, alarm = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }, agendaTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
         TimerSetupWindow setup;
         double alarmUntil;
         string trayText;
@@ -45,7 +45,7 @@ namespace Tock
                     try { System.IO.Directory.CreateDirectory(Prefs.Dir); System.IO.File.WriteAllText(System.IO.Path.Combine(Prefs.Dir, "crash.log"), DateTime.Now + "\r\n" + e.ExceptionObject); }
                     catch (Exception) { }
                 };
-                Prefs.I.Load(); TimerEngine.I.Load();
+                Prefs.I.Load(); TimerEngine.I.Load(); Agenda.I.Load();
                 var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 app.Startup += (s, e) => app.Begin(reopen, args);
                 app.Run();
@@ -61,6 +61,8 @@ namespace Tock
             tray.MouseUp += (s, e) => { if (e.Button == Forms.MouseButtons.Left) ToggleClock(); else if (e.Button == Forms.MouseButtons.Right) ShowMenu(true); };
             trayTimer.Tick += (s, e) => UpdateTray();
             trayTimer.Start();
+            agendaTimer.Tick += (s, e) => Agenda.I.Prune();
+            agendaTimer.Start();
 
             // 단축키와 메뉴 포커스를 받는 보이지 않는 창
             sink = new HwndSource(new HwndSourceParameters("TockSink") { Width = 0, Height = 0, WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80 });
@@ -150,6 +152,16 @@ namespace Tock
         {
             if (p.ClockVisible && !Minimized) return;
             Minimized = false; p.ClockVisible = true; Refresh();
+        }
+
+        /// 시계 아래 입력란에서 바로 적음. 잠근 시계에는 입력란이 없으므로 설정에서
+        public void WriteAgenda()
+        {
+            if (p.Locked) { OpenSettings(4); return; }
+            if (IsFullscreen) ToggleFullscreen();
+            p.Mode = Mode.Clock; p.AgendaInput = true;
+            ShowClock();
+            clock.WriteAgenda();
         }
 
         // ---- 타이머·스톱워치 ----
@@ -327,6 +339,9 @@ namespace Tock
             Sub(T("날짜 언어"), new[] { (T("앱 언어와 같게"), p.DateLang == "app", (Action)(() => p.DateLang = "app")) }.Concat(Lang.All.Select(l => (l.Native, p.DateLang == l.Id, (Action)(() => p.DateLang = l.Id)))));
             Sub(T("시간대"), new[] { (T("시스템 설정 따름"), p.Zone == null, (Action)(() => p.ZoneId = "")) }.Concat(Zone.Sorted(p.UiLang).Select(z => (z.Label(p.UiLang), p.ZoneId == z.Id, (Action)(() => p.ZoneId = z.Id)))));
             Sub(T("앱 언어"), new[] { (T("시스템 설정 따름"), p.AppLang == "system", (Action)(() => p.AppLang = "system")) }.Concat(Lang.All.Select(l => (l.Native, p.AppLang == l.Id, (Action)(() => p.AppLang = l.Id)))));
+            Add(T("다음 일정"), () => p.ShowAgenda = !p.ShowAgenda, null, p.ShowAgenda);
+            Add(T("시계 아래 일정 입력란"), () => p.AgendaInput = !p.AgendaInput, null, p.AgendaInput);
+            Add(T("일정 적기…"), WriteAgenda);
             Add(T("하루 진행률"), () => p.Progress = !p.Progress, K('P'), p.Progress);
             Add(T("콜론 깜빡임"), () => p.BlinkColon = !p.BlinkColon, null, p.BlinkColon);
             Add(T("12시간제 (AM/PM)"), () => p.H12 = !p.H12, null, p.H12);
@@ -345,7 +360,7 @@ namespace Tock
             Line();
             Add(T("설정…"), () => OpenSettings(0));
             if (!fromTray) Add(T("시계 숨기기"), HideClock, K('T'));
-            else { Add(T("Tock 정보"), () => OpenSettings(5)); }
+            else { Add(T("Tock 정보"), () => OpenSettings(6)); }
             Add(T("Tock 종료"), Quit);   // 트레이 아이콘이 가려져도 종료할 수 있게 우클릭 메뉴에도
             return m;
         }

@@ -28,6 +28,7 @@ namespace Tock
         [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
         [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ToUnicodeEx(uint vk, uint scan, byte[] state, StringBuilder buf, int size, uint flags, IntPtr layout);
@@ -80,11 +81,12 @@ namespace Tock
         public static void SetFrame(this Window w, int x, int y, int ww, int hh) => SetWindowPos(w.Handle(), IntPtr.Zero, x, y, ww, hh, NoZ | NoActivate);
         public static void RaiseTopmost(this Window w) => SetWindowPos(w.Handle(), TopMost, 0, 0, 0, 0, NoSize | NoMove | NoActivate);
 
-        /// 포커스를 뺏지 않고 Alt+Tab 에도 안 나오는 창. clickThrough 면 클릭이 뒤 창으로 통과
-        public static void MakeFloating(this Window w, bool clickThrough)
+        /// 포커스를 뺏지 않고 Alt+Tab 에도 안 나오는 창. clickThrough 면 클릭이 뒤 창으로 통과, keyboard 면 글을 쓸 수 있음
+        public static void MakeFloating(this Window w, bool clickThrough, bool keyboard = false)
         {
             const int Ex = -20, Tool = 0x80, NoAct = 0x08000000, Trans = 0x20;
-            var v = GetWindowLong(w.Handle(), Ex) | Tool | NoAct;
+            var v = GetWindowLong(w.Handle(), Ex) | Tool;
+            v = keyboard ? v & ~NoAct : v | NoAct;
             SetWindowLong(w.Handle(), Ex, clickThrough ? v | Trans : v & ~Trans);
         }
         /// 화면 공유·녹화·캡처에서 제외 (Windows 10 2004 이상)

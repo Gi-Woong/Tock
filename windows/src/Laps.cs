@@ -158,7 +158,7 @@ namespace Tock
         {
             if (m == null) return;
             var th = p.Theme; var digital = p.Digital; var en = Lang.Find("en");
-            double r = Math.Min(14, m.H * .3), right = m.Width - m.Px, off = Math.Min(Offset, m.MaxOffset);
+            double r = Math.Min(Math.Max(m.H * .28, 8), m.Height / 2), right = m.Width - m.Px, off = Math.Min(Offset, m.MaxOffset);
             dc.DrawRoundedRectangle(th.Bg.Alpha(Math.Max(p.Opacity, .6)).Brush(), new Pen(th.Stroke.Alpha(th.StrokeOpacity).Brush(), 1), new Rect(.5, .5, m.Width - 1, m.Height - 1), r, r);
             var sep = (th.IsLight ? U.Hex(0, .08) : U.Hex(0xFFFFFF, .10)).Brush();
             void Line(double y) => dc.DrawRectangle(sep, null, new Rect(m.Px, y - .375, m.Width - m.Px * 2, .75));

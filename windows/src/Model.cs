@@ -115,6 +115,19 @@ namespace Tock
                 "Если часы скрыты, нажмите Ctrl+Alt+T. Повторный запуск Tock открывает эти настройки.",
                 "घड़ी न दिखे तो Ctrl+Alt+T दबाएँ। Tock फिर से चलाने पर ये सेटिंग्स खुलती हैं।",
                 "หากไม่เห็นนาฬิกา ให้กด Ctrl+Alt+T การเปิด Tock อีกครั้งจะเปิดการตั้งค่านี้");
+            Add("24시간 안에 시작하는 일정을 시계 아래에 표시합니다. 일정은 이 PC에만 저장됩니다.",
+                "Shows events starting within 24 hours below the clock. Events are stored only on this PC.",
+                "24時間以内に始まる予定を時計の下に表示します。予定はこのPCにのみ保存されます。",
+                "在时钟下方显示24小时内开始的日程。日程仅保存在这台电脑上。",
+                "在時鐘下方顯示24小時內開始的行程。行程只儲存在這台電腦上。",
+                "Muestra debajo del reloj los eventos que empiezan en 24 horas. Los eventos se guardan solo en este PC.",
+                "Affiche sous l’horloge les événements commençant dans les 24 heures. Ils sont enregistrés uniquement sur ce PC.",
+                "Zeigt unter der Uhr Termine, die in den nächsten 24 Stunden beginnen. Termine werden nur auf diesem PC gespeichert.",
+                "Mostra sotto l’orologio gli eventi che iniziano entro 24 ore. Gli eventi sono salvati solo su questo PC.",
+                "Mostra abaixo do relógio os eventos que começam em até 24 horas. Os eventos ficam salvos apenas neste PC.",
+                "Показывает под часами события, которые начнутся в течение 24 часов. События хранятся только на этом компьютере.",
+                "24 घंटे के भीतर शुरू होने वाले कार्यक्रम घड़ी के नीचे दिखाता है। कार्यक्रम केवल इसी PC पर सहेजे जाते हैं।",
+                "แสดงกิจกรรมที่จะเริ่มภายใน 24 ชั่วโมงใต้นาฬิกา กิจกรรมจะบันทึกไว้ในพีซีเครื่องนี้เท่านั้น");
             Add("트레이 아이콘", "Tray Icon", "トレイアイコン", "托盘图标", "系統匣圖示", "Icono de la bandeja", "Icône de notification", "Infobereichssymbol", "Icona di notifica", "Ícone da bandeja", "Значок в области уведомлений", "ट्रे आइकन", "ไอคอนถาดระบบ");
             Add("트레이 아이콘에 남은 시간 표시", "Show Remaining Time in Tray Icon", "トレイアイコンに残り時間を表示", "在托盘图标中显示剩余时间", "在系統匣圖示顯示剩餘時間",
                 "Mostrar tiempo restante en el icono de la bandeja", "Afficher le temps restant dans l’icône de notification", "Restzeit im Infobereichssymbol anzeigen",
@@ -256,7 +269,14 @@ namespace Tock
         {
             saver?.Stop();
             if (!Persist) return;
-            try { Directory.CreateDirectory(Dir); File.WriteAllLines(FilePath, d.Select(p => p.Key + "=" + p.Value)); }
+            try
+            {
+                // 쓰다가 꺼져도 적어 둔 일정이 사라지지 않게, 다른 이름으로 다 쓴 뒤 바꿔 놓음
+                Directory.CreateDirectory(Dir);
+                var tmp = FilePath + ".tmp";
+                File.WriteAllLines(tmp, d.Select(p => p.Key + "=" + p.Value));
+                if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null); else File.Move(tmp, FilePath);
+            }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
@@ -298,6 +318,13 @@ namespace Tock
         public bool StopwatchCentis { get => B("stopwatchCentis", true); set => SetB("stopwatchCentis", value); }
         public bool LapsVisible { get => B("lapsVisible", true); set => SetB("lapsVisible", value); }
         public bool TrayRemaining { get => B("trayRemaining", true); set => SetB("trayRemaining", value); }
+
+        // 일정
+        public bool ShowAgenda { get => B("showAgenda", false); set => SetB("showAgenda", value); }
+        public bool AgendaInput { get => B("agendaInput", true); set => SetB("agendaInput", value); }
+        public bool AgendaCurrent { get => B("agendaCurrent", true); set => SetB("agendaCurrent", value); }
+        public bool AgendaDigits { get => B("agendaDigits", false); set => SetB("agendaDigits", value); }
+        public bool AgendaSeconds { get => B("agendaSeconds", false); set => SetB("agendaSeconds", value); }
 
         public bool ClockVisible { get => B("clockVisible", true); set => SetB("clockVisible", value); }
         public bool Seconds { get => B("seconds", true); set => SetB("seconds", value); }
@@ -355,6 +382,7 @@ namespace Tock
         public double Dim = 1;               // 숫자 밝기 (일시정지·초과)
         public bool Flash, Pulse;
         public Lang RowLang;                 // 아래 줄 글자의 언어
+        public List<AgendaLine> Agenda = new List<AgendaLine>();   // 일정 (시계 모드)
 
         public static readonly (string id, string label, string pattern)[] Styles =
         {
@@ -391,6 +419,7 @@ namespace Tock
             var eng = TimerEngine.I;
             if (Mode == Mode.Clock)
             {
+                Agenda = Tock.Agenda.I.Lines(Clk.Now());
                 // 시계로 돌아와도 재던 시간은 아래 줄 뒤에 작게
                 if (eng.TimerActive) { ExtraIcon = "timer"; var left = eng.Remaining(); Extra = (left < 0 ? "-" : "") + TimeFormat.Text(Math.Abs(left), 0, left >= 0); }
                 else if (eng.SwActive) { ExtraIcon = "stopwatch"; Extra = TimeFormat.Text(eng.Elapsed()); }
@@ -448,7 +477,7 @@ namespace Tock
         public static string AmPmText(DateTime t, Prefs p) => p.LocalAmPm ? t.Hour >= 12 ? p.UiLang.Pm : p.UiLang.Am : t.Hour >= 12 ? "PM" : "AM";
 
         /// 끝나는 시각: 12시간제면 2:32PM
-        static string EndText(double at, Prefs p)
+        public static string EndText(double at, Prefs p)
         {
             var u = Clk.Utc(at);
             var e = TimeZoneInfo.ConvertTimeFromUtc(u, p.Zone?.Info ?? TimeZoneInfo.Local);

@@ -191,7 +191,7 @@ namespace Tock
             refresh.Clear(); nav.Children.Clear(); page.Children.Clear();
             FontFamily = new FontFamily(p.UiLang.Fonts + ", Segoe UI");
             Language = XmlLanguage.GetLanguage(p.UiLang.Culture);
-            var tabs = new[] { ("일반", "gear_alt"), ("언어 및 지역", "globe"), ("외관", "paintbrush"), ("타이머", "timer"), ("단축키", "keyboard"), ("정보", "info_circle") };
+            var tabs = new[] { ("일반", "gear_alt"), ("언어 및 지역", "globe"), ("외관", "paintbrush"), ("타이머", "timer"), ("일정", "calendar"), ("단축키", "keyboard"), ("정보", "info_circle") };
             for (int i = 0; i < tabs.Length; i++)
             {
                 var n = i; var on = i == Tab;
@@ -207,7 +207,7 @@ namespace Tock
             }
             Title = "Tock — " + T(tabs[Tab].Item1);
             page.Children.Add(new TextBlock { Text = T(tabs[Tab].Item1), FontSize = 26, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 14) });
-            new Action[] { General, Region, Appearance, TimerPage, Shortcuts, About }[Tab]();
+            new Action[] { General, Region, Appearance, TimerPage, AgendaPage, Shortcuts, About }[Tab]();
         }
 
         static void AutomationName(DependencyObject o, string n) => System.Windows.Automation.AutomationProperties.SetName(o, n);
@@ -419,6 +419,65 @@ namespace Tock
                 Toggle(T("1/100초 표시"), () => p.StopwatchCentis, v => p.StopwatchCentis = v),
                 Toggle(T("LAP 목록 표시"), () => p.LapsVisible, v => p.LapsVisible = v));
             Card(T("트레이 아이콘"), null, Toggle(T("트레이 아이콘에 남은 시간 표시"), () => p.TrayRemaining, v => p.TrayRemaining = v));
+        }
+
+        void AgendaPage()
+        {
+            Card(null, T("24시간 안에 시작하는 일정을 시계 아래에 표시합니다. 일정은 이 PC에만 저장됩니다."),
+                Toggle(T("시계에 다음 일정 표시"), () => p.ShowAgenda, v => p.ShowAgenda = v),
+                Toggle(T("진행 중인 일정의 남은 시간 표시"), () => p.AgendaCurrent, v => p.AgendaCurrent = v),
+                Pick(T("남은 시간 형식"), new[] { ("0", TimeFormat.Spoken(5520)), ("1", "1:32") }, () => p.AgendaDigits ? "1" : "0", v => p.AgendaDigits = v == "1"),
+                Toggle(T("남은 시간에 초 표시"), () => p.AgendaSeconds, v => p.AgendaSeconds = v),
+                Toggle(T("시계 아래 일정 입력란"), () => p.AgendaInput, v => p.AgendaInput = v));
+
+            var agenda = Agenda.I;
+            var box = new StackPanel { Margin = new Thickness(16, 10, 14, 10) };
+            var top = new DockPanel();
+            var field = new TextBox { Style = (Style)Resources["Field"], Tag = Agenda.Example, MaxLength = 300 };
+            AutomationName(field, T("일정 적기…"));
+            var ok = new Button { Content = T("추가"), Style = (Style)Resources["Plain"], Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
+            var note = new TextBlock { Foreground = dim, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 6, 0, 0) };
+            void Check()
+            {
+                var q = Agenda.Parse(field.Text);
+                ok.IsEnabled = q != null;
+                note.Text = q != null ? "= " + Agenda.Describe(q) : field.Text.Trim() == "" ? T("시각과 이름을 적으세요. 날짜가 없으면 오늘, 지난 시각이면 내일입니다.") : Agenda.Why(field.Text);
+            }
+            void Add()
+            {
+                if (!(Agenda.Parse(field.Text) is Agenda.Parsed q)) return;
+                field.Text = "";
+                agenda.Add(q.Title, q.Start, q.End); p.ShowAgenda = true;
+            }
+            field.TextChanged += (s, e) => Check();
+            field.KeyDown += (s, e) => { if (e.Key == Key.Enter) { e.Handled = true; Add(); } };
+            ok.Click += (s, e) => Add();
+            DockPanel.SetDock(ok, Dock.Right); top.Children.Add(ok); top.Children.Add(field);
+            box.Children.Add(top); box.Children.Add(note);
+            Check();
+
+            var list = new StackPanel();
+            string shown = null;
+            refresh.Add(() =>
+            {
+                var key = p.H12 + "|" + p.ZoneId + ClockTime.Now(p).Date.Ticks + string.Join("|", agenda.Items.Select(e => e.Id + e.Title + e.Start));
+                if (key == shown) return;
+                shown = key; list.Children.Clear();
+                foreach (var e in agenda.Items)
+                {
+                    var x = new Button { Content = T("삭제"), Style = (Style)Resources["Plain"], FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
+                    AutomationName(x, T("삭제") + " " + e.Title);
+                    x.Click += (s, a) => agenda.Remove(e.Id);
+                    var when = new TextBlock { Text = Agenda.When(e.Start), Foreground = dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 12, 0) };
+                    var d = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+                    DockPanel.SetDock(x, Dock.Right); DockPanel.SetDock(when, Dock.Left);
+                    d.Children.Add(x); d.Children.Add(when);
+                    d.Children.Add(new TextBlock { Text = Agenda.Name(e), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, ToolTip = e.Title, Margin = new Thickness(0, 0, 10, 0) });
+                    list.Children.Add(d);
+                }
+            });
+            box.Children.Add(list);
+            Card(T("직접 적은 일정"), null, box);
         }
 
         void Shortcuts()
