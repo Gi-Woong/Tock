@@ -58,5 +58,7 @@ namespace Tock
             return new RECT { L = a.Left, T = a.Top, R = a.Right, B = a.Bottom };
         }
         public static bool Down(int vk) => GetAsyncKeyState(vk) < 0;
+        /// 지금 눌려 있거나 지난 호출 이후 눌린 적이 있음 (폴링 사이의 짧은 클릭도 잡음)
+        public static bool Clicked(int vk) => (GetAsyncKeyState(vk) & 0x8001) != 0;
     }
 }
