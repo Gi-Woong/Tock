@@ -599,6 +599,8 @@ struct AgendaInputView: View {
         let now = Date()
         func w(_ r: Agenda.Row) -> CGFloat { TextPath.make(ClockTime.endText(r.item.start, prefs), font: f).1 }
         let timeWidth = ((m.today + m.later).map(w).max() ?? 0).rounded(.up) + 1
+        // 날짜 · 시각 · 이름이 줄마다 같은 자리에서 시작하게 (지운 줄은 글이 달라 뺌)
+        let dayWidth = (m.later.filter { $0.kind != .removed }.map { TextPath.make(day($0.item.start, now), font: f).1 }.max() ?? 0).rounded(.up) + 1
         return VStack(spacing: 0) {
             Rectangle().fill(th.fg.opacity(0.22)).frame(height: 1).padding(.horizontal, size * 0.9)
             ScrollViewReader { proxy in
@@ -609,11 +611,11 @@ struct AgendaInputView: View {
                             Text(L("오늘 일정이 없습니다")).font(Font(f)).foregroundStyle(th.date).lineLimit(1).minimumScaleFactor(0.7)
                                 .padding(.horizontal, size * 0.9).frame(height: m.row)
                         }
-                        ForEach(m.today) { row($0, day: nil, m, th, f, timeWidth, now).id($0.id) }
+                        ForEach(m.today) { row($0, day: nil, m, th, f, 0, timeWidth, now).id($0.id) }
                         if !m.later.isEmpty {
                             Rectangle().fill(th.fg.opacity(0.22)).frame(height: 1).padding(.horizontal, size * 0.9).frame(height: m.gap)
                             head(L("이후"), m.later, m, th)
-                            ForEach(m.later) { row($0, day: day($0.item.start, now), m, th, f, timeWidth, now).id($0.id) }
+                            ForEach(m.later) { row($0, day: day($0.item.start, now), m, th, f, dayWidth, timeWidth, now).id($0.id) }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -647,10 +649,10 @@ struct AgendaInputView: View {
         return n == 0 ? L("오늘") : n == 1 ? L("내일") : Agenda.shortDay(d, lang: prefs.uiLang, timeZone: prefs.timeZone)
     }
 
-    private func row(_ r: Agenda.Row, day: String?, _ m: AgendaListMetrics, _ th: Theme, _ f: NSFont, _ timeWidth: CGFloat, _ now: Date) -> some View {
+    private func row(_ r: Agenda.Row, day: String?, _ m: AgendaListMetrics, _ th: Theme, _ f: NSFont, _ dayWidth: CGFloat, _ timeWidth: CGFloat, _ now: Date) -> some View {
         let left = r.item.start.timeIntervalSince(now)
         let running = left <= 0 ? r.item.end.map { $0.timeIntervalSince(now) }.flatMap { $0 > 0 ? $0 : nil } : nil
-        return AgendaRowView(row: r, day: day, time: ClockTime.endText(r.item.start, prefs), timeWidth: timeWidth,
+        return AgendaRowView(row: r, day: day, time: ClockTime.endText(r.item.start, prefs), dayWidth: dayWidth, timeWidth: timeWidth,
                              left: day != nil ? nil : left > 0 ? Agenda.leftText(left) : running.map { Agenda.leftText($0, format: "%@ 남음") } ?? L(-left < Agenda.grace ? "지금" : "지남"),
                              past: running == nil && -left >= Agenda.grace, editing: editing?.item.id == r.id, fresh: fresh == r.id, theme: th, font: f, inset: size * 0.9,
                              edit: { edit(r.item) }, open: { if let u = r.item.link { NSWorkspace.shared.open(u) } }, remove: { agenda.remove(r.id) }, undo: { agenda.undoRemove() })
@@ -811,6 +813,7 @@ private struct AgendaRowView: View {
     var row: Agenda.Row
     var day: String?
     var time: String
+    var dayWidth: CGFloat
     var timeWidth: CGFloat
     var left: String?
     var past: Bool
@@ -837,8 +840,8 @@ private struct AgendaRowView: View {
                 }
                 .buttonStyle(.plain)
             } else {
-                if let day { Text(day).foregroundStyle(th.date).fixedSize() }
-                Text(time).fixedSize().frame(width: timeWidth, alignment: .leading)
+                if let day { Text(day).foregroundStyle(th.date).fixedSize().frame(width: dayWidth, alignment: .leading) }
+                Text(time).fixedSize().frame(width: timeWidth, alignment: .trailing)   // 3:00PM 과 10:00AM 의 쌍점을 맞춤
                 Text(name).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
                 Spacer(minLength: 0)
                 if editing {
