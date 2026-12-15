@@ -648,7 +648,7 @@ private struct AgendaRowView: View {
                 Text(String(format: L("‘%@’ 지움"), name)).foregroundStyle(th.date).lineLimit(1)
                 Spacer(minLength: 0)
                 Button(action: undo) {
-                    Text(L("되돌리기")).font(Font(Fonts.pretendard(s))).foregroundStyle(th.fg).fixedSize().frame(maxHeight: .infinity).contentShape(Rectangle())
+                    Text(L("되돌리기")).font(small).foregroundStyle(th.fg).fixedSize().frame(maxHeight: .infinity).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             } else {
