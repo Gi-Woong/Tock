@@ -324,6 +324,8 @@ namespace Tock
         public bool AgendaInput { get => B("agendaInput", true); set => SetB("agendaInput", value); }
         public bool AgendaCurrent { get => B("agendaCurrent", true); set => SetB("agendaCurrent", value); }
         public bool AgendaDigits { get => B("agendaDigits", false); set => SetB("agendaDigits", value); }
+        /// 일정 입력란과 목록의 글자 크기 (시계 크기에서 정해지는 크기의 배율)
+        public double AgendaScale { get => N("agendaScale", 1, .6, 2); set => SetN("agendaScale", U.Clamp(value, .6, 2)); }
         public bool AgendaSeconds { get => B("agendaSeconds", false); set => SetB("agendaSeconds", value); }
 
         public bool ClockVisible { get => B("clockVisible", true); set => SetB("clockVisible", value); }
@@ -337,6 +339,8 @@ namespace Tock
         public bool LocalAmPm { get => B("localAmPm", false); set => SetB("localAmPm", value); }
         public bool Locked { get => B("locked", false); set => SetB("locked", value); }
         public bool Snap { get => B("snap", true); set => SetB("snap", value); }
+        /// 시계를 화면 옆으로 던지면 숨김
+        public bool FlickHide { get => B("flickHide", true); set => SetB("flickHide", value); }
         public bool HideInShare { get => B("hideInScreenShare", true); set => SetB("hideInScreenShare", value); }
         public bool Digital { get => B("digital", true); set => SetB("digital", value); }
         public string ThemeName { get => S("theme", "Red LED"); set => Set("theme", value); }

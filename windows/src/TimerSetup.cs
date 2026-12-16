@@ -84,6 +84,7 @@ namespace Tock
         public void ShowNear(Window clock)
         {
             this.ExcludeFromCapture(p.HideInShare);
+            (clock as ClockWindow)?.Unstash(false);
             var f = clock.Frame(); var a = Native.WorkArea(clock.Handle());
             this.MoveTo(f.L, f.B);   // 시계와 같은 화면의 배율로 크기를 재도록 먼저 옮김
             Show(); UpdateLayout();

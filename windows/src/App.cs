@@ -115,6 +115,7 @@ namespace Tock
         public void ToggleClock()
         {
             if (IsFullscreen) { HideClock(); return; }
+            if (clock.Stashed && p.ClockVisible && !Minimized) { clock.Unstash(); return; }   // 옆에 숨어 있으면 꺼냄
             if (Minimized) { Minimized = false; if (p.ClockVisible) Refresh(); else p.ClockVisible = true; }
             else p.ClockVisible = !p.ClockVisible;
         }
@@ -150,6 +151,7 @@ namespace Tock
         /// 숨기거나 최소화한 시계를 다시 보이게
         public void ShowClock()
         {
+            clock.Unstash();
             if (p.ClockVisible && !Minimized) return;
             Minimized = false; p.ClockVisible = true; Refresh();
         }
@@ -303,7 +305,7 @@ namespace Tock
             void Line() => m.Items.Add(new Separator());
             bool Near(double a, double b, double e) => Math.Abs(a - b) < e;
 
-            if (fromTray) { Add(T("시계 표시"), ToggleClock, K('T'), p.ClockVisible && !Minimized); Line(); }
+            if (fromTray) { Add(T("시계 표시"), ToggleClock, K('T'), p.ClockVisible && !Minimized && !(clock?.Stashed ?? false)); Line(); }
             foreach (var md in Modes.All) { var v = md; Add(Modes.Label(v), () => p.Mode = v, null, p.Mode == v); }
             Line();
             if (p.Mode == Mode.Timer)

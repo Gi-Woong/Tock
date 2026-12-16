@@ -179,7 +179,7 @@ namespace Tock
         /// 언어나 보이는 줄이 바뀔 때만 화면을 다시 만들고, 나머지는 값만 갱신 (슬라이더 드래그가 끊기지 않게)
         void Sync()
         {
-            var key = string.Join("|", Tab, p.UiLang.Id, p.AppLang, p.H12, p.Seconds, p.ShowDate, string.Join(",", p.Presets));
+            var key = string.Join("|", Tab, p.UiLang.Id, p.AppLang, p.H12, p.Seconds, p.ShowDate, p.AgendaInput, p.FlickHide, string.Join(",", p.Presets));
             if (key != built) { built = key; Build(); }
             foreach (var a in refresh) a();
         }
@@ -362,7 +362,8 @@ namespace Tock
             Card(T("크기 및 위치"), T("시계의 모서리나 가장자리를 드래그해도 크기를 바꿀 수 있습니다."),
                 Slide(T("크기"), 16, 200, 1, T("작게"), T("크게"), () => p.FontSize, v => p.FontSize = v, v => Math.Round(v).ToString()),
                 Slide(T("불투명도"), .2, 1, .01, T("투명"), T("불투명"), () => p.Opacity, v => p.Opacity = v, Pct),
-                Toggle(T("화면 가장자리에 붙이기"), () => p.Snap, v => p.Snap = v));
+                Toggle(T("화면 가장자리에 붙이기"), () => p.Snap, v => p.Snap = v),
+                Toggle(T("화면 옆으로 던지면 숨기기"), () => p.FlickHide, v => p.FlickHide = v));
             var reset = new Button { Content = T("기본값으로 되돌리기"), Style = (Style)Resources["Plain"] };
             reset.Click += (s, e) => { p.GlowStrength = 1; p.GhostScale = Prefs.DefaultGhost; p.LetterSpacing = Prefs.DefaultSpacing; p.Opacity = .94; };
             refresh.Add(() => reset.IsEnabled = !(p.GlowStrength == 1 && p.GhostScale == Prefs.DefaultGhost && Math.Abs(p.LetterSpacing - Prefs.DefaultSpacing) < .005 && Math.Abs(p.Opacity - .94) < .005));
@@ -428,7 +429,8 @@ namespace Tock
                 Toggle(T("진행 중인 일정의 남은 시간 표시"), () => p.AgendaCurrent, v => p.AgendaCurrent = v),
                 Pick(T("남은 시간 형식"), new[] { ("0", TimeFormat.Spoken(5520)), ("1", "1:32") }, () => p.AgendaDigits ? "1" : "0", v => p.AgendaDigits = v == "1"),
                 Toggle(T("남은 시간에 초 표시"), () => p.AgendaSeconds, v => p.AgendaSeconds = v),
-                Toggle(T("시계 아래 일정 입력란"), () => p.AgendaInput, v => p.AgendaInput = v));
+                Toggle(T("시계 아래 일정 입력란"), () => p.AgendaInput, v => p.AgendaInput = v),
+                p.AgendaInput ? Slide(T("일정 글자 크기"), .6, 2, .1, T("작게"), T("크게"), () => p.AgendaScale, v => p.AgendaScale = v, v => Math.Round(v * 100) + "%") : null);
 
             var agenda = Agenda.I;
             var box = new StackPanel { Margin = new Thickness(16, 10, 14, 10) };
@@ -495,7 +497,7 @@ namespace Tock
             Card(T("시계 위 마우스 조작"), null,
                 Value(T("클릭"), T("창 버튼 표시")), Value(T("더블클릭"), T("초 표시 켜기/끄기") + " · " + T("타이머·스톱워치: 시작/일시정지")), Value(T("가장자리·모서리 드래그"), T("크기 조절")),
                 Value(T("스크롤"), T("크기") + " ±10%"), Value("Alt + " + T("스크롤"), T("불투명도") + " ±10%"),
-                Value(T("드래그"), T("이동 (가장자리에 붙음)")), Value("Ctrl + " + T("드래그"), T("스냅 없이 이동")),
+                Value(T("드래그"), T("이동 (가장자리에 붙음)")), Value("Ctrl + " + T("드래그"), T("스냅 없이 이동")), p.FlickHide ? Value(T("화면 옆으로 던지기"), T("시계 숨기기")) : null, Value("Ctrl +  ·  Ctrl −  ·  Ctrl 0", T("일정 글자 크기")),
                 Value(T("초록 버튼"), T("전체화면 시계")), Value(T("우클릭"), T("빠른 설정 메뉴")));
         }
 

@@ -123,6 +123,7 @@ namespace Tock
         readonly LapsView lapsView = new LapsView();
         readonly AgendaInput input = new AgendaInput();
         readonly LockBadge badge;
+        readonly StashTab tab = new StashTab();
         readonly DispatcherTimer tick = new DispatcherTimer(DispatcherPriority.Render), hideTool = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) }, checkTool = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         bool active, placed, dismissed;
         double shownFont = 40;
@@ -153,6 +154,9 @@ namespace Tock
             laps.MouseLeave += (s, e) => Hover(false);
             laps.MouseRightButtonUp += (s, e) => app.ShowMenu(false);
             badge = new LockBadge(() => p.Locked = false);
+            tab.Release += () => Unstash();
+            tab.Moved += MoveTab;
+            slide.Tick += (s, e) => SlideStep();
             input.MouseEnter += (s, e) => Hover(true);
             input.MouseLeave += (s, e) => Hover(false);
             input.MouseRightButtonUp += (s, e) => app.ShowMenu(false);
@@ -168,20 +172,119 @@ namespace Tock
         {
             var show = p.ClockVisible && !app.Minimized && !app.IsFullscreen;
             this.MakeFloating(p.Locked); laps.MakeFloating(p.Locked);
-            foreach (var w in new Window[] { this, island, toolbar, laps, input, badge }) w.ExcludeFromCapture(p.HideInShare);
+            foreach (var w in new Window[] { this, island, toolbar, laps, input, badge, tab }) w.ExcludeFromCapture(p.HideInShare);
             if (p.Locked) active = false;
             if (!show)
             {
-                active = false; tick.Stop(); Native.WatchPresses(null);
-                island.Hide(); toolbar.Hide(); laps.Hide(); input.Hide(); badge.Hide(); Hide();
+                FinishSlide();
+                if (!app.IsFullscreen) stash = 0;   // 숨기거나 최소화했다가 다시 켜면 시계가 바로 나오게
+                Conceal(); PlaceTab();
                 return;
             }
+            if (Stashed && !sliding) { Conceal(); PlaceTab(); return; }
             island.Content = Parts.Capsule(p.Theme, app.HideClock, app.Minimize, app.ToggleFullscreen);
             lapsKey = null;
             if (!IsVisible) Show();
             Draw(true);
             BuildToolbar();   // 모서리를 방금 정한 시계 크기에 맞춤
             UpdateRow();
+        }
+
+        void Conceal()
+        {
+            active = false; tick.Stop(); Native.WatchPresses(null);
+            island.Hide(); toolbar.Hide(); laps.Hide(); input.Hide(); badge.Hide(); Hide();
+        }
+
+        // ---- 옆으로 던져 숨기기 ----
+
+        readonly FlickMeter flick = new FlickMeter();
+        readonly System.Diagnostics.Stopwatch clockwork = System.Diagnostics.Stopwatch.StartNew();
+        readonly DispatcherTimer slide = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(10) };
+        int stash;                    // 숨어 있는 쪽. 숨은 동안 시계 창은 닫혀 있고, 창 위치는 다시 나올 자리
+        bool sliding;                 // 숨거나 나오는 중
+        double slideStart; int slideFrom, slideTo; Native.RECT home;
+        int? tabStart;
+        public bool Stashed => stash != 0;
+        /// 시계가 제자리에 보이는지. 아래위에 붙는 창들은 이때만 보임
+        bool Shown => IsVisible && stash == 0 && !sliding;
+        double Seconds => clockwork.Elapsed.TotalSeconds;
+
+        void StashTo(int side, double vy)
+        {
+            var a = Native.WorkArea(this.Handle()); var f = this.Frame(); var m = (int)(16 * this.Dpi());
+            home = f;
+            home.L = side > 0 ? Math.Max(a.R - m - f.W, a.L) : a.L + m; home.R = home.L + f.W;
+            home.T = Math.Max(a.T + m, Math.Min(f.T + (int)(vy * .1), a.B - m - f.H)); home.B = home.T + f.H;
+            stash = side; active = false;
+            hideTool.Stop(); toolbar.Hide(); UpdateRow();
+            p.Position = (home.L, home.T);   // 다시 켜면 보이는 자리에서 시작
+            Slide(f.L, side > 0 ? a.R : a.L - f.W);
+        }
+
+        public void Unstash(bool animated = true)
+        {
+            if (stash == 0) { if (!animated) FinishSlide(); return; }
+            FinishSlide();
+            var side = stash; stash = 0;
+            PlaceTab();
+            if (!p.ClockVisible || app.Minimized || app.IsFullscreen) return;
+            Draw(true);   // 숨은 동안 크기가 바뀌었으면 화면 안에 맞춤
+            home = this.Frame();
+            if (animated)
+            {
+                Opacity = 0; sliding = true;
+                var from = home.L + side * (int)(home.W * .6 + 16 * this.Dpi());
+                this.MoveTo(from, home.T);
+                Apply();
+                Slide(from, home.L);
+            }
+            else Apply();
+        }
+
+        void Slide(int from, int to)
+        {
+            sliding = true; slideFrom = from; slideTo = to; slideStart = Seconds;
+            if (!SystemParameters.ClientAreaAnimation) { FinishSlide(); return; }
+            slide.Start(); SlideStep();
+        }
+        void SlideStep()
+        {
+            var k = Math.Min(1, (Seconds - slideStart) / .22);
+            if (k >= 1) { FinishSlide(); return; }
+            var e = 1 - Math.Pow(1 - k, 3);
+            Opacity = stash != 0 ? 1 - e : e;
+            this.MoveTo((int)Math.Round(slideFrom + (slideTo - slideFrom) * e), home.T);
+        }
+        /// 움직이는 중이면 바로 끝 상태로
+        void FinishSlide()
+        {
+            if (!sliding) return;
+            slide.Stop(); sliding = false;
+            if (stash != 0) Conceal();
+            this.MoveTo(home.L, home.T); Opacity = 1;
+            PlaceTab();
+            if (stash == 0) { Draw(true); UpdateRow(); SavePosition(); }
+        }
+
+        void PlaceTab()
+        {
+            if (stash == 0 || sliding || !p.ClockVisible || app.Minimized || app.IsFullscreen) { tab.Hide(); return; }
+            var d = this.Dpi(); var f = this.Frame(); var a = Native.WorkArea(this.Handle());
+            int w = (int)Math.Ceiling(StashTab.TabWidth * d), h = (int)U.Clamp(f.H * .8, 44 * d, 84 * d);
+            tab.Update(stash);
+            if (!tab.IsVisible) tab.Show();
+            tab.RaiseTopmost();
+            tab.SetFrame(stash > 0 ? a.R - w : a.L, Math.Max(a.T, Math.Min((f.T + f.B - h) / 2, a.B - h)), w, h);
+        }
+        void MoveTab(int dy, bool done)
+        {
+            if (stash == 0) return;
+            var f = this.Frame(); var a = Native.WorkArea(this.Handle()); var m = (int)(16 * this.Dpi());
+            var y0 = tabStart ?? f.T; tabStart = done ? (int?)null : y0;
+            this.MoveTo(f.L, Math.Max(a.T + m, Math.Min(y0 + dy, a.B - m - f.H)));
+            if (done) SavePosition();
+            PlaceTab();
         }
 
         void BuildToolbar() => toolbar.Content = Parts.Toolbar(p, shownFont, () => app.OpenSettings(0), app.HideClock, app.ShowModeMenu, app.ShowTimerSetup);
@@ -279,6 +382,7 @@ namespace Tock
 
         public void ResetPosition()
         {
+            Unstash(false);
             var a = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
             var f = this.Frame(); var m = (int)(16 * this.Dpi());
             this.MoveTo(a.Right - m - f.W, a.Top + m);
@@ -297,7 +401,7 @@ namespace Tock
 
         void UpdateRow()
         {
-            if (active && IsVisible && !p.Locked)
+            if (active && Shown && !p.Locked)
             {
                 if (!island.IsVisible) island.Show();
                 island.RaiseTopmost();
@@ -312,7 +416,7 @@ namespace Tock
         {
             hideTool.Stop();
             if (!on) { hideTool.Start(); return; }
-            if (p.Locked || !IsVisible) return;
+            if (p.Locked || !Shown) return;
             if (!toolbar.IsVisible) toolbar.Show();
             toolbar.RaiseTopmost();
             PlaceRow();
@@ -356,7 +460,7 @@ namespace Tock
         void PlaceLaps()
         {
             var eng = TimerEngine.I;
-            if (p.Mode != Mode.Stopwatch || !p.LapsVisible || eng.Laps.Count == 0 || !IsVisible) { laps.Hide(); lapsKey = null; return; }
+            if (p.Mode != Mode.Stopwatch || !p.LapsVisible || eng.Laps.Count == 0 || !Shown) { laps.Hide(); lapsKey = null; return; }
             var d = this.Dpi(); int gap = (int)Math.Ceiling(4 * d), row = (int)Math.Ceiling(Parts.RowHeight * d);
             var f = this.Frame(); var a = Native.WorkArea(this.Handle());
             int roomBelow = a.B - f.B - gap, aboveY = f.T - gap * 2 - row, roomAbove = aboveY - a.T;
@@ -381,10 +485,10 @@ namespace Tock
         /// 일정 입력란: 시계 바로 아래, 자리가 없으면 위(툴바 위). 펼친 목록은 남은 자리에 맞춰 줄이고(안에서 스크롤) 입력 줄은 항상 다 보이게
         void PlaceInput()
         {
-            if (p.Mode != Mode.Clock || !p.AgendaInput || p.Locked || !IsVisible) { input.Hide(); return; }
+            if (p.Mode != Mode.Clock || !p.AgendaInput || p.Locked || !Shown) { input.Hide(); return; }
             var d = this.Dpi(); int gap = (int)Math.Ceiling(4 * d), row = (int)Math.Ceiling(Parts.RowHeight * d);
             var f = this.Frame(); var a = Native.WorkArea(this.Handle());
-            var w = Math.Min(input.Opened ? Math.Max(f.W, (int)Math.Ceiling(AgendaInput.MinWidthOpen * d)) : f.W, a.W);
+            var w = Math.Min(input.Opened ? Math.Max(f.W, (int)Math.Ceiling(input.WidthOpen * d)) : f.W, a.W);
             input.Update(w / d, shownFont);
             int top = (int)Math.Ceiling(input.BaseHeight * d), list = (int)Math.Ceiling(input.ListHeight * d);
             var above = f.T - gap - row >= a.T;
@@ -402,7 +506,7 @@ namespace Tock
         /// 잠근 시계의 오른쪽 위 자물쇠
         void PlaceBadge()
         {
-            if (!p.Locked || !IsVisible) { badge.Hide(); return; }
+            if (!p.Locked || !Shown) { badge.Hide(); return; }
             var d = this.Dpi(); var f = this.Frame();
             var side = (int)Math.Ceiling(badge.Update(p, shownFont, f.H / d) * d);
             if (!badge.IsVisible) badge.Show();
@@ -411,7 +515,7 @@ namespace Tock
         }
 
         /// 메뉴의 "일정 적기…"
-        public void WriteAgenda() { PlaceRow(); if (input.IsVisible) input.TakeKeyboard(); }
+        public void WriteAgenda() { Unstash(false); PlaceRow(); if (input.IsVisible) input.TakeKeyboard(); }
 
         /// 시계 밖을 클릭하면 캡슐을 닫음
         void PressedAt(Native.POINT c)
@@ -448,7 +552,7 @@ namespace Tock
             if (eng.Phase == Phase.Finished && p.Mode != Mode.Stopwatch) { dismissed = true; eng.Reset(); return; }   // 끝난 타이머: 클릭으로 끄기
             (edgeX, edgeY) = EdgeAt(e.GetPosition(this));
             startMouse = Native.Cursor(); startFrame = this.Frame(); startFont = shownFont;
-            pressed = true; dragged = false;
+            pressed = true; dragged = false; flick.Reset();
             CaptureMouse();
         }
 
@@ -464,7 +568,7 @@ namespace Tock
             int dx = c.X - startMouse.X, dy = c.Y - startMouse.Y;
             if (!dragged && Math.Abs(dx) + Math.Abs(dy) < 4) return;
             dragged = true;
-            if (edgeX == 0 && edgeY == 0) { this.MoveTo(startFrame.L + dx, startFrame.T + dy); return; }
+            if (edgeX == 0 && edgeY == 0) { flick.Add(c.X, c.Y, Seconds); this.MoveTo(startFrame.L + dx, startFrame.T + dy); return; }
             double kx = (startFrame.W + dx * edgeX) / (double)startFrame.W, ky = (startFrame.H + dy * edgeY) / (double)startFrame.H;
             var k = edgeX == 0 ? ky : edgeY == 0 ? kx : Math.Max(kx, ky);
             var now = new ClockTime(ClockTime.Now(p), p);
@@ -477,6 +581,12 @@ namespace Tock
             if (!pressed) return;
             pressed = false; ReleaseMouseCapture();
             if (!dragged) { SetActive(true); return; }
+            if (edgeX == 0 && edgeY == 0 && p.FlickHide && !Native.Down(0x11))
+            {
+                var v = flick.Velocity(Seconds);
+                var side = Stash.Side(this.Frame(), Native.WorkArea(this.Handle()), v.x, v.y, this.Dpi());
+                if (side != 0) { StashTo(side, v.y); return; }
+            }
             if (edgeX == 0 && edgeY == 0 && p.Snap && !Native.Down(0x11)) SnapToEdges();
             SavePosition();
             Dispatcher.BeginInvoke((Action)(() => { anchor = null; Draw(true); PlaceRow(); SavePosition(); }));

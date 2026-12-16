@@ -70,6 +70,7 @@ namespace Tock
             field.TextChanged += (s, e) => { if (field.Text != "") said = null; Changed(); };
             field.PreviewKeyDown += (s, e) =>
             {
+                if (Keyboard.Modifiers == ModifierKeys.Control && ZoomStep(e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key) is int step) { Zoom(step); e.Handled = true; return; }
                 // 한글을 조합하는 동안의 키는 ImeProcessed 로 오므로 건드리지 않음
                 if (e.Key == Key.Enter) Commit();
                 else if (e.Key == Key.Escape) Cancel();
@@ -89,6 +90,19 @@ namespace Tock
             };
             IsVisibleChanged += (s, e) => tick.IsEnabled = IsVisible;
         }
+
+        // ---- 글자 크기 ----
+
+        const double SmallestFont = 9;
+        double baseSize = 11;
+        static int? ZoomStep(Key k) => k == Key.OemPlus || k == Key.Add ? 1 : k == Key.OemMinus || k == Key.Subtract ? -1 : k == Key.D0 || k == Key.NumPad0 ? 0 : (int?)null;
+        /// 10%씩, 0이면 기본 크기. 더 줄어들지 않는 크기 아래로는 내려가지 않음
+        internal void Zoom(int step)
+        {
+            if (step < 0 && baseSize * p.AgendaScale <= SmallestFont) return;
+            p.AgendaScale = step == 0 ? 1 : (Math.Round(p.AgendaScale * 10) + step) / 10;
+        }
+        public double WidthOpen => MinWidthOpen * Math.Max(1, p.AgendaScale);
 
         void Changed() { if (IsVisible) Resized?.Invoke(); }
         void Later(Action a) => Dispatcher.BeginInvoke(a, DispatcherPriority.Loaded);
@@ -208,7 +222,7 @@ namespace Tock
         public void Update(double w, double clockFont)
         {
             var now = Clk.Now(); var th = p.Theme;
-            width = w; size = U.Clamp(clockFont * .27, 11, 22);
+            width = w; baseSize = U.Clamp(clockFont * .27, 11, 22); size = Math.Max(baseSize * p.AgendaScale, SmallestFont);
             var (today, later) = agenda.Rows(now);
             var left = today.Count(r => !r.Gone && r.Item.Start > now);
             tick.Interval = TimeSpan.FromSeconds(Opened && p.AgendaSeconds ? 1 : 15);
@@ -220,7 +234,7 @@ namespace Tock
             var hk = look + "|" + left + "|" + message + "|" + (field.Text == "") + "|" + string.Join(",", sug.Select(g => g.Label));
             if (hk != headKey) { headKey = hk; Header(th, left, message, sug); }
 
-            double font = Math.Max(size * .92, 10.5), row = Math.Round(font * 1.75), head = Math.Round(font * 1.55), gap = Math.Round(font * 1.5), pad = Math.Round(size * .4);
+            double font = Math.Max(size * .92, Math.Min(size, 10.5)), row = Math.Round(font * 1.75), head = Math.Round(font * 1.55), gap = Math.Round(font * 1.5), pad = Math.Round(size * .4);
             var content = head + row * Math.Max(today.Count, 1) + (later.Count > 0 ? gap + head + row * later.Count : 0);
             ListHeight = Opened ? 1 + pad * 2 + Math.Min(content, head * 2 + gap + row * MaxRows) : 0;
             SmallestList = 1 + pad * 2 + head + row;

@@ -18,6 +18,8 @@ public static class W {
   public static int Front() { uint p; GetWindowThreadProcessId(GetForegroundWindow(), out p); return (int)p; }
   public static void Move(int x,int y){ SetCursorPos(x,y); mouse_event(1,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60);}
   public static void Down(){ mouse_event(2,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60);} public static void Up(){ mouse_event(4,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60);}
+  public static void Glide(int x,int y,int dx,int n){ for(int k=1;k<=n;k++){ SetCursorPos(x+dx*k/n,y); mouse_event(1,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(10);} }
+  public static void FastUp(){ mouse_event(4,0,0,0,IntPtr.Zero); }
   public static void Wheel(int d){ mouse_event(0x800,0,0,d,IntPtr.Zero); System.Threading.Thread.Sleep(80);}
   public static void Right(){ mouse_event(8,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(16,0,0,0,IntPtr.Zero);}
   public static void Keys(params byte[] k){ foreach(var x in k) keybd_event(x,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60); for(int i=k.Length-1;i>=0;i--) keybd_event(k[i],0,2,IntPtr.Zero);}
@@ -138,6 +140,19 @@ $o = @(All | Where-Object { $_[1] -gt 200 -and $_[0] -eq 300 } | Sort-Object { $
 # 마지막 줄의 ✕ → 사라짐, 되돌리기 → 돌아옴
 $y = $o[1]+$o[3]-18; [W]::Move($o[0]+80, $y); Start-Sleep -Milliseconds 400; Shot 'agenda-hover'; [W]::Move($o[0]+$o[2]-20, $y); [W]::Down(); [W]::Up(); Expect ((Ini 'agenda.items') -eq '') 'the x deletes the event'
 Shot 'agenda-undo'; [W]::Move($o[0]+$o[2]-28, $y); [W]::Down(); [W]::Up(); Expect ((Ini 'agenda.items') -match 'Lunch') 'undo brings it back'
+# 글을 쓰는 동안 Ctrl +/- 로 글자 크기
+[W]::Move($o[0]+40, $o[1]+18); [W]::Down(); [W]::Up(); Start-Sleep 1; [W]::Keys(0x11,0xBB); [W]::Keys(0x11,0xBB); $v = Ini 'agendaScale'; Expect ($v -eq '1.2') "Ctrl + makes the event text bigger ($v)"
+$z = @(All | Where-Object { $_[1] -gt 200 } | Sort-Object { $_[2]*$_[3] } -Descending)[0]; Expect ($z[3] -gt $o[3]) 'the list grows with the text'; Shot 'agenda-zoom'
+[W]::Keys(0x11,0xBD); $v = Ini 'agendaScale'; Expect ($v -eq '1.1') "Ctrl - makes it smaller ($v)"; [W]::Keys(0x11,0x30); $v = Ini 'agendaScale'; Expect ($v -eq '1') "Ctrl 0 resets ($v)"
+[W]::Keys(0x1B); Start-Sleep 1
+# 화면 옆으로 던지면 손잡이만 남고, 누르면 나옴
+$wa = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+function Flick($dx) { $q = Clock; [W]::Move($q[0]+70, $q[1]+40); [W]::Down(); [W]::Glide($q[0]+70, $q[1]+40, $dx, 12); [W]::FastUp(); Start-Sleep 1; [W]::Move([int]($wa.Width/2), $wa.Bottom-40); Start-Sleep 1 }
+Flick 400; $r = @(All); Say ("flicked: " + ((Rects) -join ' | ')); Shot 'stash'; Expect ($r.Count -eq 1 -and $r[0][2] -lt 60 -and $r[0][0]+$r[0][2] -eq $wa.Right) 'a flick to the right leaves only the tab'
+$t = $r[0]; [W]::Move($t[0]+10, $t[1]+20); [W]::Down(); [W]::Up(); Start-Sleep 1; [W]::Move([int]($wa.Width/2), $wa.Bottom-40); Start-Sleep 1; $q = @(All | Where-Object { $_[0]+$_[2] -eq $wa.Right-16 }); Say ("back: " + ((Rects) -join ' | ')); Shot 'stash-back'; Expect ($q.Count -ge 1 -and @(All).Count -ge 2) 'clicking the tab brings the clock back'
+Flick -700; $r = @(All); Say ("left: " + ((Rects) -join ' | ')); Expect ($r.Count -eq 1 -and $r[0][0] -eq $wa.Left) 'a flick to the left'
+Hot 0x54; Start-Sleep 1; Say ("hotkey: " + ((Rects) -join ' | ')); Expect (@(All).Count -ge 2) 'Ctrl+Alt+T brings it back'
+$q = Clock; Expect ([Math]::Abs($q[0] - 16) -le 1) 'it comes back next to the left edge'
 # 잠그면 입력란이 사라지고 자물쇠만, 두 번 클릭하면 풀림
 [W]::Move(40, 600); Start-Sleep 1; Hot 0x4C; Expect ((Ini 'locked') -eq '1') 'locked'; Say ("locked: " + ((Rects) -join ' | ')); Shot 'locked'
 $c = Clock; [W]::Move($c[0]+$c[2]-12, $c[1]+12); [W]::Down(); [W]::Up(); Start-Sleep 1; Expect ((Ini 'locked') -eq '1') 'one click keeps the lock'

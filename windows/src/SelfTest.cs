@@ -339,7 +339,17 @@ namespace Tock
             box.EditFirst(); Eq(box.Value, "15:00 선우와 회의", "edit fills the field"); box.Key1(System.Windows.Input.Key.Escape); Eq(box.Value, "", "escape clears"); Eq(g.Items[0].Title, "선우와 회의", "escape keeps the event");
             box.Test("회의", true, true); box.Key1(System.Windows.Input.Key.Enter); Eq(g.Items.Count, 1, "no time, not saved"); Check(box.Message.Length > 3, "reason shown");
             box.Test("내", true, true); box.Key1(System.Windows.Input.Key.Tab); Eq(box.Value, "내일 ", "tab completes");
+            box.Update(300, 48); var tall = box.BaseHeight; box.Zoom(1); box.Zoom(1); box.Update(300, 48); Eq(p.AgendaScale, 1.2, "bigger text"); Check(box.BaseHeight > tall, "bigger text is taller");
+            for (var k = 0; k < 20; k++) { box.Zoom(1); box.Update(300, 48); } Eq(p.AgendaScale, 2.0, "largest text"); Save((FrameworkElement)box.Content, Path.Combine(dir, "agenda-largest.png"), 2);
+            for (var k = 0; k < 30; k++) { box.Zoom(-1); box.Update(300, 48); } Check(p.AgendaScale >= .6 && p.AgendaScale < .8, "smallest text " + p.AgendaScale); box.Zoom(0); Eq(p.AgendaScale, 1.0, "default text");
             box.Close();
+
+            // 옆으로 던지기
+            var area = new Native.RECT { L = 0, T = 0, R = 1500, B = 900 }; Native.RECT At2(int x) => new Native.RECT { L = x, T = 400, R = x + 300, B = 490 };
+            (double x, double y) Flick(double vx, double vy, double wait) { var m = new FlickMeter(); for (var k = 0; k <= 12; k++) m.Add((int)(vx * k / 120), (int)(vy * k / 120), k / 120.0); return m.Velocity(.1 + wait); }
+            int Side(int x, double vx, double vy = 0, double wait = .005, double dpi = 1) { var v = Flick(vx, vy, wait); return Stash.Side(At2(x), area, v.x, v.y, dpi); }
+            Eq(Side(600, 3500), 1, "flick right"); Eq(Side(600, -3500), -1, "flick left"); Eq(Side(600, 600), 0, "slow move"); Eq(Side(600, 3000, 4000), 0, "flick up"); Eq(Side(600, 3500, 0, .3), 0, "stop before letting go");
+            Eq(Side(1150, 1000), 1, "short flick near the edge"); Eq(Side(1150, 1000, 0, .005, 2), 0, "same flick at 200%"); Eq(Side(1250, 0), 0, "a little over the edge"); Eq(Side(1380, 0), 1, "pushed more than half out");
             foreach (var x in g.Items.ToList()) g.Remove(x.Id);
             g.UndoRemove(); foreach (var x in g.Items.ToList()) g.Remove(x.Id);
             p.ShowAgenda = false; p.ZoneId = ""; Clk.Now = real;
