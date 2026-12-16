@@ -18,13 +18,12 @@ namespace Tock
         ClockWindow clock;
         FullscreenWindow full;
         SettingsWindow settings;
-        Forms.NotifyIcon tray;
-        Icon appIcon, timeIcon;
+        Tray tray;
         HwndSource sink;
         readonly DispatcherTimer trayTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }, alarm = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }, agendaTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
         TimerSetupWindow setup;
         double alarmUntil;
-        string trayText;
+        string trayText, trayTip;
         bool applying;
 
         public bool Minimized { get; private set; }
@@ -56,9 +55,8 @@ namespace Tock
 
         void Begin(EventWaitHandle reopen, string[] args)
         {
-            using (var s = Res.Open("Tock.ico")) appIcon = new Icon(s, Forms.SystemInformation.SmallIconSize);
-            tray = new Forms.NotifyIcon { Icon = appIcon, Text = "Tock", Visible = true };
-            tray.MouseUp += (s, e) => { if (e.Button == Forms.MouseButtons.Left) ToggleClock(); else if (e.Button == Forms.MouseButtons.Right) ShowMenu(true); };
+            using (var s = Res.Open("Tock.ico")) tray = new Tray(new Icon(s, Forms.SystemInformation.SmallIconSize));
+            tray.LeftClick += ToggleClock; tray.RightClick += () => ShowMenu(true);
             trayTimer.Tick += (s, e) => UpdateTray();
             trayTimer.Start();
             agendaTimer.Tick += (s, e) => Agenda.I.Prune();
@@ -76,7 +74,7 @@ namespace Tock
             eng.Changed += () => { clock.EngineChanged(); UpdateTray(); };
             eng.Finished += TimerFinished; eng.PreAlerted += PreAlert; eng.Dismissed += StopAlarm;
             alarm.Tick += (s, e) => { if (Clk.Now() > alarmUntil || eng.Phase != Phase.Finished) alarm.Stop(); else Sounds.Play(p.TimerSound); };
-            tray.BalloonTipClicked += (s, e) => ShowClock();
+            tray.BalloonClick += ShowClock;
             SessionEnding += (s, e) => p.Save();
             ThreadPool.RegisterWaitForSingleObject(reopen, (o, t) => Dispatcher.BeginInvoke((Action)(() => OpenSettings(0))), null, -1, false);
             clock.Apply(); UpdateTray();
@@ -208,10 +206,10 @@ namespace Tock
             if (p.TimerSound != "none") Sounds.Play("tick");
             Notify(L10n.Get("타이머"), TimeFormat.LeftSentence(s));
         }
-        void StopAlarm() { alarm.Stop(); Sounds.Stop(); Native.Balloon(tray, "", ""); }
-        void Notify(string title, string body) { if (p.TimerNotify) Native.Balloon(tray, title, body); }
+        void StopAlarm() { alarm.Stop(); Sounds.Stop(); tray.Balloon("", ""); }
+        void Notify(string title, string body) { if (p.TimerNotify) tray.Balloon(title, body); }
 
-        void Quit() { p.Save(); tray.Visible = false; tray.Dispose(); Shutdown(); }
+        void Quit() { p.Save(); tray.Close(); Shutdown(); }
 
         // ---- 트레이 ----
 
@@ -235,13 +233,10 @@ namespace Tock
                     text = top + low;
                 }
             }
-            tray.Text = "Tock  " + tip;
-            if (text == trayText) return;
-            trayText = text;
-            var old = timeIcon; timeIcon = null;
-            if (text != "") timeIcon = DrawTime(top, low);
-            tray.Icon = timeIcon ?? appIcon;
-            if (old != null) { Native.DestroyIcon(old.Handle); old.Dispose(); }
+            tip = "Tock  " + tip;
+            if (text != trayText) { trayText = text; tray.Set(text != "" ? DrawTime(top, low) : null, tip); }
+            else if (tip != trayTip) tray.SetText(tip);
+            trayTip = tip;
         }
         static Icon DrawTime(string h, string m)
         {
