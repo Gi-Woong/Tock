@@ -44,6 +44,8 @@ namespace Tock
                     try { System.IO.Directory.CreateDirectory(Prefs.Dir); System.IO.File.WriteAllText(System.IO.Path.Combine(Prefs.Dir, "crash.log"), DateTime.Now + "\r\n" + e.ExceptionObject); }
                     catch (Exception) { }
                 };
+                // 툴팁은 기본으로 int.MaxValue 밀리초 뒤에 닫히는데, 그 시각이 넘쳐서 음수가 되면 DispatcherTimer 가 모두 멈춤
+                System.Windows.Controls.ToolTipService.ShowDurationProperty.OverrideMetadata(typeof(DependencyObject), new FrameworkPropertyMetadata(20000));
                 Prefs.I.Load(); TimerEngine.I.Load(); Agenda.I.Load();
                 var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 app.Startup += (s, e) => app.Begin(reopen, args);

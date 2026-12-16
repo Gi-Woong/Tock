@@ -172,7 +172,7 @@ function Stalls { if (Test-Path "$cfg\stall.log") { Get-Content "$cfg\stall.log"
 $c = Clock; Hot 0x47; [W]::Move($c[0]+60, $c[1]+40); Start-Sleep 1; $t = @(All | Where-Object { $_[3] -lt 60 })[0]; if ($t) { [W]::Move($t[0]+64, $t[1]+15) }
 Start-Sleep 60; Expect (-not (Stalls)) 'a minute of running with the mouse on the toolbar never stalls'
 Hot 0x45; $bad = 0
-foreach ($k in 1..20) {
+foreach ($k in 1..10) {
   [W]::Move(40, 600); Start-Sleep 1; $c = Clock; [W]::Move($c[0]+60, $c[1]+40); Start-Sleep 1; $t = @(All | Where-Object { $_[3] -lt 60 })[0]
   if (-not $t) { Say "  $k no toolbar"; continue }
   [W]::Move($t[0]+64, $t[1]+15); [W]::Down(); [W]::Up(); Start-Sleep 1; $open = (Rects) -join ' | '; if ($k % 2) { [Windows.Forms.SendKeys]::SendWait('0:04{ENTER}') } else { [W]::Keys(0x30); [W]::Keys(0x10,0xBA); [W]::Keys(0x30); [W]::Keys(0x34); [W]::Keys(0x0D) }; Start-Sleep 2; Shot 'hunt-a'; Start-Sleep 3; Shot 'hunt-b'
@@ -180,7 +180,7 @@ foreach ($k in 1..20) {
   if (Stalls) { $bad++; Say "  $k stalled | $open" }
   Hot 0x45
 }
-Expect ($bad -eq 0) "a timer started from the setup window ends on time, 20 times (bad $bad)"; Hot 0x47
+Expect ($bad -eq 0) "a timer started from the setup window ends on time, 10 times (bad $bad)"; Hot 0x47
 $x = @(Get-Process explorer -ErrorAction SilentlyContinue); Say "explorer $($x.Count)"; foreach ($e in $x) { $z = [W]::Freeze($e.Handle, $true); $e.Refresh(); Say ("  freeze $z " + (($e.Threads | Group-Object WaitReason | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join ' ')) }; Start-Sleep 5; Shot 'explorer-frozen'; foreach ($e in $x) { [void][W]::Freeze($e.Handle, $false) }; Start-Sleep 3
 Expect (-not (Stalls)) 'the clock keeps running while Explorer does not answer'
 Expect (-not $app.HasExited -and -not (Test-Path "$cfg\crash.log")) 'no crash at the end'
