@@ -2,7 +2,7 @@
 # Tock.app 만들기: 릴리스 빌드 → 앱 번들 조립 → 애드혹 서명 → zip · dmg
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.5.0}"
+VERSION="${VERSION:-0.5.1}"
 # .noindex: 개발용 앱이 Spotlight와 앱 목록에 설치된 앱과 함께 두 개로 보이지 않게
 APP="build/app.noindex/Tock.app"
 

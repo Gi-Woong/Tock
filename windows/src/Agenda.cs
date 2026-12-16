@@ -248,11 +248,12 @@ namespace Tock
         }
         static string Num(double v) => v.ToString("R", CultureInfo.InvariantCulture);
 
-        /// 한 줄에 안 들어가면 글자를 조금 줄임 → 앞말 빼기 → 남은 시간을 둘째 줄로 → 제목 줄임
+        /// 한 줄에 안 들어가면 글자를 조금 줄임 → 앞말 빼기 → 70%까지 더 줄임 → 남은 시간을 둘째 줄로 → 제목 줄임
         static Fitted One(AgendaLine a, double size, double width, bool shrink)
         {
-            var small = shrink ? Math.Max(size * .85, Math.Min(size, 9)) : size;
-            foreach (var (s, label) in new[] { (size, true), (small, true), (small, false) })
+            double Scaled(double k) => shrink ? Math.Max(size * k, Math.Min(size, 9)) : size;
+            var small = Scaled(.85);
+            foreach (var (s, label) in new[] { (size, true), (small, true), (small, false), (Scaled(.78), false), (Scaled(.7), false) })
             {
                 var t = (label ? a.Label + ": " : "") + a.Time + " " + a.Title + (a.Left != null ? " (" + a.Left + ")" : "");
                 if (W(t, s) <= width) return new Fitted { Lines = { t }, Size = s, Width = W(t, s) };

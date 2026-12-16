@@ -292,12 +292,13 @@ enum AgendaText {
         if all.contains(where: { $0.font.pointSize > small }) { all = list.map { fit($0, size: small, width: width, shrink: false) } }
         return (all.flatMap(\.lines), all.first?.font ?? Fonts.pretendard(size, weight: .medium), all.map(\.width).max() ?? 0)
     }
-    /// 한 줄에 안 들어가면 글자를 조금 줄임 → 앞말 빼기 → 남은 시간을 둘째 줄로 → 제목 줄임
+    /// 한 줄에 안 들어가면 글자를 조금 줄임 → 앞말 빼기 → 70%까지 더 줄임 → 남은 시간을 둘째 줄로 → 제목 줄임
     static func fit(_ a: AgendaLine, size: CGFloat, width: CGFloat, shrink: Bool = true) -> (lines: [String], font: NSFont, width: CGFloat) {
         func font(_ s: CGFloat) -> NSFont { Fonts.pretendard(s, weight: .medium) }
         func w(_ t: String, _ f: NSFont) -> CGFloat { TextPath.make(t, font: f).1 }
-        let small = shrink ? max(size * 0.85, min(size, 9)) : size
-        for (s, label) in [(size, true), (small, true), (small, false)] {
+        func scaled(_ k: CGFloat) -> CGFloat { shrink ? max(size * k, min(size, 9)) : size }
+        let small = scaled(0.85)
+        for (s, label) in [(size, true), (small, true), (small, false), (scaled(0.78), false), (scaled(0.7), false)] {
             let t = (label ? a.label + ": " : "") + a.time + " " + a.title + (a.left.map { " (" + $0 + ")" } ?? "")
             if w(t, font(s)) <= width { return ([t], font(s), w(t, font(s))) }
         }
