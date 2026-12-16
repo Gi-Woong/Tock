@@ -82,6 +82,7 @@ namespace Tock
             clock.Apply(); UpdateTray();
             if (args.Contains("--fullscreen")) ToggleFullscreen();
             if (args.Contains("--settings")) OpenSettings(0);
+            if (args.Contains("--watchdog")) Watchdog.Start();
         }
 
         void Refresh()

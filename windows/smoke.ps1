@@ -19,6 +19,8 @@ public static class W {
   public static void Move(int x,int y){ SetCursorPos(x,y); mouse_event(1,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60);}
   public static void Down(){ mouse_event(2,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60);} public static void Up(){ mouse_event(4,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60);}
   public static void Glide(int x,int y,int dx,int n){ for(int k=1;k<=n;k++){ SetCursorPos(x+dx*k/n,y); mouse_event(1,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(10);} }
+  [DllImport("ntdll.dll")] static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] static extern int NtResumeProcess(IntPtr h);
+  public static void Freeze(IntPtr h, bool on) { if (on) NtSuspendProcess(h); else NtResumeProcess(h); }
   public static void FastUp(){ mouse_event(4,0,0,0,IntPtr.Zero); }
   public static void Wheel(int d){ mouse_event(0x800,0,0,d,IntPtr.Zero); System.Threading.Thread.Sleep(80);}
   public static void Right(){ mouse_event(8,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(16,0,0,0,IntPtr.Zero);}
@@ -159,5 +161,18 @@ $c = Clock; [W]::Move($c[0]+$c[2]-12, $c[1]+12); [W]::Down(); [W]::Up(); Start-S
 [W]::Down(); [W]::Up(); [W]::Down(); [W]::Up(); Expect ((Ini 'locked') -eq '0') 'a double click on the lock unlocks'
 Expect (-not $app.HasExited -and -not (Test-Path "$cfg\crash.log")) 'no crash with events'
 Stop-Process $app.Id; Start-Sleep 1; $app = Start-Process $exe -PassThru; Start-Sleep 4; Expect ((Ini 'agenda.items') -match 'Lunch') 'events survive a restart'
+Stop-Process $app.Id
+
+# ---- 멈춤: 타이머가 도는 동안 탐색기가 답하지 않아도 시계는 계속 가야 함 ----
+[W]::Move(40, 600)
+"hideInScreenShare=0`nfontSize=50`nappLang=ko`nmode=Timer`nposX=300`nposY=200`npreAlerts=3`ntimerSound=none" | Set-Content "$cfg\settings.ini" -Encoding ascii
+Remove-Item "$cfg\stall.log" -ErrorAction SilentlyContinue
+$app = Start-Process $exe -ArgumentList '--watchdog' -PassThru; Start-Sleep 4
+function Stalls { if (Test-Path "$cfg\stall.log") { Get-Content "$cfg\stall.log" | Select-Object -First 60 | ForEach-Object { Say "  $_" }; Remove-Item "$cfg\stall.log"; $true } else { $false } }
+$c = Clock; Hot 0x47; [W]::Move($c[0]+60, $c[1]+40); Start-Sleep 1; $t = @(All | Where-Object { $_[3] -lt 60 })[0]; if ($t) { [W]::Move($t[0]+64, $t[1]+15) }
+Start-Sleep 60; Expect (-not (Stalls)) 'a minute of running with the mouse on the toolbar never stalls'
+$x = @(Get-Process explorer -ErrorAction SilentlyContinue); Say "explorer $($x.Count)"; foreach ($e in $x) { [W]::Freeze($e.Handle, $true) }; Start-Sleep 5; Shot 'explorer-frozen'; foreach ($e in $x) { [W]::Freeze($e.Handle, $false) }; Start-Sleep 3
+Expect (-not (Stalls)) 'the clock keeps running while Explorer does not answer'
+Expect (-not $app.HasExited -and -not (Test-Path "$cfg\crash.log")) 'no crash at the end'
 Stop-Process $app.Id
 if ($script:n -gt 0) { throw "$($script:n) checks failed" }
