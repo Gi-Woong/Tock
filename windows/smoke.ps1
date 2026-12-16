@@ -168,7 +168,7 @@ Stop-Process $app.Id
 "hideInScreenShare=0`nfontSize=50`nappLang=ko`nmode=Timer`nposX=300`nposY=200`npreAlerts=3`ntimerSound=none" | Set-Content "$cfg\settings.ini" -Encoding ascii
 Remove-Item "$cfg\stall.log" -ErrorAction SilentlyContinue
 $app = Start-Process $exe -ArgumentList '--watchdog' -PassThru; Start-Sleep 4
-function Stalls { if (Test-Path "$cfg\stall.log") { Get-Content "$cfg\stall.log" | Select-Object -First 60 | ForEach-Object { Say "  $_" }; Remove-Item "$cfg\stall.log"; $true } else { $false } }
+function Stalls { if (Test-Path "$cfg\stall.log") { Get-Content "$cfg\stall.log" | Select-Object -First 70 | ForEach-Object { Say "  $_" }; Remove-Item "$cfg\stall.log"; $true } else { $false } }
 $c = Clock; Hot 0x47; [W]::Move($c[0]+60, $c[1]+40); Start-Sleep 1; $t = @(All | Where-Object { $_[3] -lt 60 })[0]; if ($t) { [W]::Move($t[0]+64, $t[1]+15) }
 Start-Sleep 60; Expect (-not (Stalls)) 'a minute of running with the mouse on the toolbar never stalls'
 Hot 0x45; $bad = 0
