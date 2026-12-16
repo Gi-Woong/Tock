@@ -20,7 +20,7 @@ public static class W {
   public static void Down(){ mouse_event(2,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60);} public static void Up(){ mouse_event(4,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60);}
   public static void Glide(int x,int y,int dx,int n){ for(int k=1;k<=n;k++){ SetCursorPos(x+dx*k/n,y); mouse_event(1,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(10);} }
   [DllImport("ntdll.dll")] static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] static extern int NtResumeProcess(IntPtr h);
-  public static void Freeze(IntPtr h, bool on) { if (on) NtSuspendProcess(h); else NtResumeProcess(h); }
+  public static int Freeze(IntPtr h, bool on) { return on ? NtSuspendProcess(h) : NtResumeProcess(h); }
   public static void FastUp(){ mouse_event(4,0,0,0,IntPtr.Zero); }
   public static void Wheel(int d){ mouse_event(0x800,0,0,d,IntPtr.Zero); System.Threading.Thread.Sleep(80);}
   public static void Right(){ mouse_event(8,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(16,0,0,0,IntPtr.Zero);}
@@ -171,7 +171,17 @@ $app = Start-Process $exe -ArgumentList '--watchdog' -PassThru; Start-Sleep 4
 function Stalls { if (Test-Path "$cfg\stall.log") { Get-Content "$cfg\stall.log" | Select-Object -First 60 | ForEach-Object { Say "  $_" }; Remove-Item "$cfg\stall.log"; $true } else { $false } }
 $c = Clock; Hot 0x47; [W]::Move($c[0]+60, $c[1]+40); Start-Sleep 1; $t = @(All | Where-Object { $_[3] -lt 60 })[0]; if ($t) { [W]::Move($t[0]+64, $t[1]+15) }
 Start-Sleep 60; Expect (-not (Stalls)) 'a minute of running with the mouse on the toolbar never stalls'
-$x = @(Get-Process explorer -ErrorAction SilentlyContinue); Say "explorer $($x.Count)"; foreach ($e in $x) { [W]::Freeze($e.Handle, $true) }; Start-Sleep 5; Shot 'explorer-frozen'; foreach ($e in $x) { [W]::Freeze($e.Handle, $false) }; Start-Sleep 3
+Hot 0x45; $bad = 0
+foreach ($k in 1..18) {
+  [W]::Move(40, 600); Start-Sleep 1; $c = Clock; [W]::Move($c[0]+60, $c[1]+40); Start-Sleep 1; $t = @(All | Where-Object { $_[3] -lt 60 })[0]
+  if (-not $t) { Say "  $k no toolbar"; continue }
+  [W]::Move($t[0]+64, $t[1]+15); [W]::Down(); [W]::Up(); Start-Sleep 1; $open = (Rects) -join ' | '; [Windows.Forms.SendKeys]::SendWait('0:04{ENTER}'); Start-Sleep 2; Shot 'hunt-a'; Start-Sleep 3; Shot 'hunt-b'
+  $v = Ini 'tm.phase'; if ($v -ne 'Finished') { $bad++; Say "  $k phase $v | $open"; Copy-Item shots/live-hunt-a.png "shots/live-bad$k-a.png"; Copy-Item shots/live-hunt-b.png "shots/live-bad$k-b.png" }
+  if (Stalls) { $bad++; Say "  $k stalled | $open" }
+  Hot 0x45
+}
+Expect ($bad -eq 0) "a timer started from the setup window ends on time, 18 times (bad $bad)"; Hot 0x47
+$x = @(Get-Process explorer -ErrorAction SilentlyContinue); Say "explorer $($x.Count)"; foreach ($e in $x) { $z = [W]::Freeze($e.Handle, $true); $e.Refresh(); Say ("  freeze $z " + (($e.Threads | Group-Object WaitReason | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join ' ')) }; Start-Sleep 5; Shot 'explorer-frozen'; foreach ($e in $x) { [void][W]::Freeze($e.Handle, $false) }; Start-Sleep 3
 Expect (-not (Stalls)) 'the clock keeps running while Explorer does not answer'
 Expect (-not $app.HasExited -and -not (Test-Path "$cfg\crash.log")) 'no crash at the end'
 Stop-Process $app.Id
