@@ -118,22 +118,38 @@ namespace Tock
         [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr w, IntPtr l);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
         static IntPtr hook;
-        static Action<POINT> onPress;
+        static volatile Action<POINT> onPress;
+        // 훅은 전용 스레드에 둠. 시계가 바쁠 때 훅이 늦게 답하면 윈도우가 그 클릭을 건너뛰고 마우스도 버벅임
+        static System.Windows.Threading.Dispatcher hookThread, ui;
         static readonly HookProc proc = (code, w, l) =>   // 정적 필드로 잡아 두어 수거되지 않게 함
         {
             int m = w.ToInt32();
             if (code >= 0 && (m == 0x201 || m == 0x204 || m == 0x207))
             {
                 var at = (POINT)Marshal.PtrToStructure(l, typeof(POINT)); var f = onPress;
-                if (f != null) System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(f, at);   // 훅은 바로 돌려줘야 하므로 처리는 나중에
+                if (f != null) ui.BeginInvoke(f, at);   // 훅은 바로 돌려줘야 하므로 처리는 나중에
             }
             return CallNextHookEx(IntPtr.Zero, code, w, l);
         };
         public static void WatchPresses(Action<POINT> f)
         {
             onPress = f;
-            if (f != null && hook == IntPtr.Zero) hook = SetWindowsHookEx(14, proc, GetModuleHandle(null), 0);
-            else if (f == null && hook != IntPtr.Zero) { UnhookWindowsHookEx(hook); hook = IntPtr.Zero; }
+            if (hookThread == null)
+            {
+                if (f == null) return;
+                ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+                using (var ready = new System.Threading.ManualResetEventSlim())
+                {
+                    new System.Threading.Thread(() => { hookThread = System.Windows.Threading.Dispatcher.CurrentDispatcher; ready.Set(); System.Windows.Threading.Dispatcher.Run(); }) { IsBackground = true, Name = "Mouse hook" }.Start();
+                    ready.Wait();
+                }
+            }
+            hookThread.BeginInvoke((Action)(() =>
+            {
+                var on = onPress != null;
+                if (on && hook == IntPtr.Zero) hook = SetWindowsHookEx(14, proc, GetModuleHandle(null), 0);
+                else if (!on && hook != IntPtr.Zero) { UnhookWindowsHookEx(hook); hook = IntPtr.Zero; }
+            }));
         }
     }
 
