@@ -270,6 +270,7 @@ struct AppearanceSettings: View {
                 SliderRow(title: L("불투명도"), value: $prefs.opacity, range: 0.2...1,
                           minLabel: L("투명"), maxLabel: L("불투명"), valueText: "\(Int((prefs.opacity * 100).rounded()))%")
                 Toggle(L("화면 가장자리에 붙이기"), isOn: $prefs.snap)
+                Toggle(L("화면 옆으로 던지면 숨기기"), isOn: $prefs.flickHide)
             } header: {
                 Text(L("크기 및 위치"))
             } footer: {
@@ -493,6 +494,8 @@ struct ShortcutSettings: View {
                 LabeledContent("⌥ + " + L("스크롤"), value: L("불투명도") + " ±10%")
                 LabeledContent(L("드래그"), value: L("이동 (가장자리에 붙음)"))
                 LabeledContent("⌘ + " + L("드래그"), value: L("스냅 없이 이동"))
+                if prefs.flickHide { LabeledContent(L("화면 옆으로 던지기"), value: L("시계 숨기기")) }
+                LabeledContent("⌘+ · ⌘− · ⌘0", value: L("일정 글자 크기"))
                 LabeledContent(L("우클릭"), value: L("빠른 설정 메뉴"))
             }
         }

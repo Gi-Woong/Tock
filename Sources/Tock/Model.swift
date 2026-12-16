@@ -170,6 +170,8 @@ final class Prefs: ObservableObject {
     @Published var blinkColon: Bool = load("blinkColon", true) { didSet { d.set(blinkColon, forKey: "blinkColon") } }
     @Published var locked: Bool = load("locked", false) { didSet { d.set(locked, forKey: "locked") } }
     @Published var snap: Bool = load("snap", true) { didSet { d.set(snap, forKey: "snap") } }
+    /// 시계를 화면 옆으로 던지면 숨김
+    @Published var flickHide: Bool = load("flickHide", true) { didSet { d.set(flickHide, forKey: "flickHide") } }
     @Published var allSpaces: Bool = load("allSpaces", true) { didSet { d.set(allSpaces, forKey: "allSpaces") } }
     @Published var hideInScreenShare: Bool = load("hideInScreenShare", true) { didSet { d.set(hideInScreenShare, forKey: "hideInScreenShare") } }
     @Published var showMenuBarIcon: Bool = load("showMenuBarIcon", true) { didSet { d.set(showMenuBarIcon, forKey: "showMenuBarIcon") } }
@@ -219,6 +221,9 @@ final class Prefs: ObservableObject {
     /// 남은 시간을 "1시간 32분" 대신 "1:32" 로
     @Published var agendaDigits: Bool = load("agendaDigits", false) { didSet { d.set(agendaDigits, forKey: "agendaDigits") } }
     @Published var agendaSeconds: Bool = load("agendaSeconds", false) { didSet { d.set(agendaSeconds, forKey: "agendaSeconds") } }
+    /// 일정 입력란과 목록의 글자 크기 (시계 크기에서 정해지는 크기의 배율)
+    @Published var agendaScale: Double = load("agendaScale", 1) { didSet { d.set(agendaScale, forKey: "agendaScale") } }
+    static let agendaScaleRange: ClosedRange<Double> = 0.6...2
     @Published var agendaCalendar: Bool = load("agendaCalendar", false) { didSet { d.set(agendaCalendar, forKey: "agendaCalendar") } }
     /// 표시하지 않을 캘린더
     @Published var agendaHidden: [String] = load("agendaHidden", []) { didSet { d.set(agendaHidden, forKey: "agendaHidden") } }

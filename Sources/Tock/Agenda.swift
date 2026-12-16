@@ -394,6 +394,16 @@ final class AgendaInputPanel: ClockPanel {
         state.keyboard = false
     }
     func takeKeyboard() { clicked = true; makeKey() }
+    /// 글을 쓰는 동안 ⌘+ · ⌘− · ⌘0 으로 글자 크기
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let steps = ["=": 1, "+": 1, "-": -1, "_": -1, "0": 0]
+        if isKeyWindow, event.modifierFlags.intersection([.command, .option, .control]) == .command,
+           let step = event.charactersIgnoringModifiers.flatMap({ steps[$0] }) {
+            AgendaListMetrics.zoom(step, Prefs.shared)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
     weak var field: NSTextField?
     func startWriting() {
         guard let field, field.currentEditor() == nil else { return }
@@ -422,14 +432,23 @@ struct AgendaListMetrics {
 
     init(prefs: Prefs, now: Date = Date()) {
         size = Self.fontSize(prefs)
-        font = max(size * 0.92, 10.5)
+        font = max(size * 0.92, min(size, 10.5))
         row = (font * 1.75).rounded()      // 줄 사이는 좁게, 묶음 사이는 넓게
         head = (font * 1.55).rounded()
         gap = (font * 1.5).rounded()
         pad = (size * 0.4).rounded()
         (today, later) = Agenda.shared.rows(at: now)
     }
-    static func fontSize(_ prefs: Prefs) -> CGFloat { min(max(ClockConfig.fittedFontSize(prefs) * 0.27, 11), 22) }
+    static let smallestFont: CGFloat = 9
+    static func fontSize(_ prefs: Prefs) -> CGFloat { max(baseSize(prefs) * prefs.agendaScale, smallestFont) }
+    private static func baseSize(_ prefs: Prefs) -> CGFloat { min(max(ClockConfig.fittedFontSize(prefs) * 0.27, 11), 22) }
+    /// ⌘+ · ⌘− 로 10%씩, 0이면 기본 크기. 더 줄어들지 않는 크기 아래로는 내려가지 않음
+    static func zoom(_ step: Int, _ prefs: Prefs) {
+        let r = Prefs.agendaScaleRange
+        let v = step == 0 ? 1 : ((prefs.agendaScale * 10).rounded() + Double(step)) / 10
+        if step < 0 && baseSize(prefs) * prefs.agendaScale <= smallestFont { return }
+        prefs.agendaScale = min(max(v, r.lowerBound), r.upperBound)
+    }
 
     var content: CGFloat {
         head + row * CGFloat(max(today.count, 1)) + (later.isEmpty ? 0 : gap + head + row * CGFloat(later.count))
@@ -784,7 +803,7 @@ struct AgendaTextField: NSViewRepresentable {
     func updateNSView(_ f: Field, context: Context) {
         context.coordinator.parent = self
         f.typed = { context.coordinator.parent.text = $0 }
-        if f.font != font { f.font = font }
+        if f.font != font { f.font = font; (f.currentEditor() as? NSTextView)?.font = font }
         if f.textColor != color { f.textColor = color }
         f.tint = color
         f.setAccessibilityLabel(label)
@@ -949,6 +968,10 @@ struct AgendaSettings: View {
                 }
                 Toggle(L("남은 시간에 초 표시"), isOn: $prefs.agendaSeconds)
                 Toggle(L("시계 아래 일정 입력란"), isOn: $prefs.agendaInput)
+                if prefs.agendaInput {
+                    SliderRow(title: L("일정 글자 크기"), value: $prefs.agendaScale, range: Prefs.agendaScaleRange, step: 0.1,
+                              minLabel: L("작게"), maxLabel: L("크게"), valueText: "\(Int((prefs.agendaScale * 100).rounded()))%")
+                }
             } footer: {
                 SettingsFooter(L("24시간 안에 시작하는 가장 가까운 일정 하나를 시계 아래에 표시합니다."))
             }

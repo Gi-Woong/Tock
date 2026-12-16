@@ -195,6 +195,7 @@ final class ClockHostingView: NSHostingView<ClockRootView> {
     private var dragStartMouse: NSPoint?
     private var dragStartOrigin: NSPoint?
     private var dragged = false
+    private var flick = FlickMeter()
     private var scrollAccum: CGFloat = 0
     private var tracking: NSTrackingArea?
     // 크기 조절 드래그
@@ -283,6 +284,7 @@ final class ClockHostingView: NSHostingView<ClockRootView> {
         dragStartMouse = NSEvent.mouseLocation
         dragStartOrigin = window?.frame.origin
         dragged = false
+        flick.reset()
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -306,6 +308,7 @@ final class ClockHostingView: NSHostingView<ClockRootView> {
         let dx = m.x - m0.x, dy = m.y - m0.y
         if !dragged && hypot(dx, dy) < 3 { return }
         dragged = true
+        flick.add(m, at: event.timestamp)
         w.setFrameOrigin(NSPoint(x: o0.x + dx, y: o0.y + dy))
         controller?.positionToolbar()
     }
@@ -319,7 +322,7 @@ final class ClockHostingView: NSHostingView<ClockRootView> {
             return
         }
         if dragged {
-            controller?.didFinishDrag(free: event.modifierFlags.contains(.command))
+            controller?.didFinishDrag(free: event.modifierFlags.contains(.command), velocity: flick.velocity(at: event.timestamp))
         } else if event.clickCount == 1 {
             controller?.state.active = true
         }
@@ -445,6 +448,16 @@ final class ClockWindowController {
     let lapsPanel = ClockPanel()
     let lockPanel = ClockPanel()
     private(set) var lockBadge: LockBadge!
+    let stashPanel = ClockPanel()
+    let stashTab = StashTab()
+    /// 화면 옆에 숨어 있는 쪽. 숨은 동안 시계 창은 닫혀 있고, 창 위치는 다시 나올 자리
+    private(set) var stash: StashSide?
+    private var sliding = false           // 숨거나 나오는 중
+    private var slideID = 0
+    private var slideHome: NSRect = .zero
+    private var tabStart: CGFloat?
+    /// 시계가 제자리에 보이는지. 아래위에 붙는 창들은 이때만 보임
+    private var shown: Bool { panel.isVisible && stash == nil && !sliding }
     private var lapsView: LapsHostingView!
     private let lapsScroll = LapsScroll()
     private var overLaps = false
@@ -511,6 +524,12 @@ final class ClockWindowController {
         lockPanel.ignoresMouseEvents = false   // 투명한 부분도 클릭을 받게
         lockPanel.allowsToolTipsWhenApplicationIsInactive = true
 
+        stashPanel.contentView = stashTab
+        stashTab.release = { [weak self] in self?.unstash() }
+        stashTab.moved = { [weak self] dy, done in self?.moveTab(dy, done: done) }
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .sink { [weak self] _ in self?.updateTab() }.store(in: &bag)
+
         prefs.objectWillChange.sink { [weak self] in DispatchQueue.main.async { self?.apply() } }.store(in: &bag)
         TimerEngine.shared.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.resize(); self?.positionToolbar() }
@@ -554,7 +573,7 @@ final class ClockWindowController {
         var behavior: NSWindow.CollectionBehavior = [.fullScreenAuxiliary, .ignoresCycle]
         behavior.insert(prefs.allSpaces ? .canJoinAllSpaces : .moveToActiveSpace)
         if prefs.allSpaces { behavior.insert(.stationary) }
-        for p in [panel, toolbarPanel, islandPanel, lapsPanel, inputPanel, lockPanel] {
+        for p in [panel, toolbarPanel, islandPanel, lapsPanel, inputPanel, lockPanel, stashPanel] {
             p.collectionBehavior = behavior
             p.sharingType = prefs.hideInScreenShare ? .none : .readOnly
         }
@@ -563,18 +582,21 @@ final class ClockWindowController {
         if prefs.locked { state.active = false; setToolbarVisible(false) }
         resize()
         if prefs.clockVisible && !(app?.minimized ?? false) && !(app?.isFullscreen ?? false) {
-            if !panel.isVisible { panel.orderFrontRegardless() }
+            if !panel.isVisible && stash == nil { panel.orderFrontRegardless() }
         } else {
+            finishSlide()
+            if !(app?.isFullscreen ?? false) { stash = nil }   // 숨기거나 최소화했다가 다시 켜면 시계가 바로 나오게
             panel.orderOut(nil)
             setToolbarVisible(false)
         }
+        updateTab()
         updateIsland()
         updateLaps()
     }
 
     /// 잠근 동안 시계 오른쪽 위에 자물쇠
     private func updateLock() {
-        guard prefs.locked, panel.isVisible else {
+        guard prefs.locked, shown else {
             if lockPanel.isVisible { lockPanel.orderOut(nil); lockBadge.reset() }
             return
         }
@@ -621,7 +643,8 @@ final class ClockWindowController {
         pop.contentViewController = NSHostingController(rootView: view)
         popover = pop
         NSApp.activate(ignoringOtherApps: true)
-        if !panel.isVisible { app?.showClock() }
+        app?.showClock()
+        finishSlide()
         pop.show(relativeTo: hostingView.bounds, of: hostingView, preferredEdge: .minY)
         pop.contentViewController?.view.window?.makeKey()
     }
@@ -629,7 +652,7 @@ final class ClockWindowController {
     /// 스톱워치 랩 목록: 시계 바로 아래(공간이 없으면 위)
     func updateLaps() {
         let eng = TimerEngine.shared
-        let show = prefs.mode == .stopwatch && prefs.lapsVisible && !eng.laps.isEmpty && panel.isVisible
+        let show = prefs.mode == .stopwatch && prefs.lapsVisible && !eng.laps.isEmpty && shown
         func hide() {
             if lapsPanel.isVisible { lapsPanel.orderOut(nil) }
             overLaps = false
@@ -672,14 +695,15 @@ final class ClockWindowController {
 
     /// 일정 입력란: 시계 바로 아래, 자리가 없으면 위(툴바 위)
     func updateInput() {
-        guard prefs.mode == .clock, prefs.agendaInput, !prefs.locked, panel.isVisible else {
+        guard prefs.mode == .clock, prefs.agendaInput, !prefs.locked, shown else {
             if inputPanel.isVisible { inputPanel.orderOut(nil) }
             overInput = false
             return
         }
         let f = panel.frame, gap = AccessoryRow.gap
         let oldLimit = inputView.rootView.listLimit
-        let width = inputPanel.state.opened ? max(f.width, AgendaListMetrics.minWidth) : f.width
+        let wide = AgendaListMetrics.minWidth * max(1, prefs.agendaScale)
+        let width = inputPanel.state.opened ? min(max(f.width, wide), max(panel.screen?.visibleFrame.width ?? .infinity, f.width)) : f.width
         if inputView.rootView.width != width { inputView.rootView = agendaInputView(width: width, listLimit: oldLimit) }
         // 펼친 목록은 남은 자리에 맞춰 줄이고(안에서 스크롤), 입력 줄은 항상 다 보이게
         let m = AgendaListMetrics(prefs: prefs), opened = inputPanel.state.opened
@@ -725,7 +749,7 @@ final class ClockWindowController {
     // MARK: 신호등 아일랜드
 
     func updateIsland() {
-        if state.active && panel.isVisible && !prefs.locked {
+        if state.active && shown && !prefs.locked {
             positionToolbar()
             if !islandPanel.isVisible {
                 islandPanel.alphaValue = 0
@@ -745,6 +769,7 @@ final class ClockWindowController {
         let L = ClockLayout(ClockConfig(prefs), time: time, active: state.active)
         let size = CGSize(width: L.width, height: L.height)
         guard size != lastSize else { return }
+        if sliding { finishSlide() }
         let f = panel.frame
         var origin: NSPoint
         if lastSize == .zero {
@@ -799,6 +824,7 @@ final class ClockWindowController {
     }
 
     func resetPosition() {
+        unstash(animated: false)
         guard let vf = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
         let size = panel.frame.size
         panel.setFrameOrigin(NSPoint(x: max(vf.minX, vf.maxX - 16 - size.width), y: max(vf.minY, vf.maxY - 16 - size.height)))
@@ -810,7 +836,116 @@ final class ClockWindowController {
         prefs.savedTopLeft = CGPoint(x: panel.frame.minX, y: panel.frame.maxY)
     }
 
-    func didFinishDrag(free: Bool) {
+    // MARK: 옆으로 던져 숨기기
+
+    private func edgeX(_ side: StashSide, _ vf: NSRect, width: CGFloat) -> CGFloat {
+        side == .right ? max(vf.maxX - 16 - width, vf.minX) : vf.minX + 16
+    }
+
+    func stash(to side: StashSide, velocity: CGVector = .zero) {
+        guard shown, let vf = (panel.screen ?? NSScreen.main)?.visibleFrame else { return }
+        var home = panel.frame
+        home.origin.x = edgeX(side, vf, width: home.width)
+        home.origin.y = min(max(home.minY + velocity.dy * 0.1, vf.minY + 16), max(vf.maxY - 16 - home.height, vf.minY))
+        stash = side
+        state.active = false
+        overClock = false; overToolbar = false; overLaps = false; overInput = false
+        setHover()
+        setToolbarVisible(false)
+        prefs.savedTopLeft = CGPoint(x: home.minX, y: home.maxY)   // 다시 켜면 보이는 자리에서 시작
+        var out = home
+        out.origin.x = side == .right ? vf.maxX : vf.minX - home.width
+        slide(to: out, alpha: 0, home: home)
+        positionToolbar()
+    }
+
+    func unstash(animated: Bool = true) {
+        guard let side = stash else { if !animated { finishSlide() }; return }
+        finishSlide()
+        stash = nil
+        let home = clampToScreen(panel.frame)
+        panel.setFrame(home, display: true)
+        if prefs.clockVisible && !(app?.minimized ?? false) && !(app?.isFullscreen ?? false) {
+            if animated {
+                var out = home
+                out.origin.x += (side == .right ? 1 : -1) * (home.width * 0.6 + 16)
+                panel.setFrame(out, display: true)
+                panel.alphaValue = 0
+                panel.orderFrontRegardless()
+                slide(to: home, alpha: 1, home: home)
+            } else {
+                panel.orderFrontRegardless()
+            }
+        }
+        updateTab()
+        positionToolbar()
+    }
+
+    private func slide(to f: NSRect, alpha: CGFloat, home: NSRect) {
+        sliding = true
+        slideHome = home
+        slideID += 1
+        let id = slideID
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = TimeSource.reduceMotion ? 0.01 : 0.24
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().setFrame(f, display: true)
+            panel.animator().alphaValue = alpha
+        }, completionHandler: { [weak self] in if self?.slideID == id { self?.finishSlide() } })
+    }
+
+    /// 움직이는 중이면 바로 끝 상태로
+    private func finishSlide() {
+        guard sliding else { return }
+        sliding = false
+        slideID += 1
+        if stash != nil { panel.orderOut(nil) }
+        NSAnimationContext.runAnimationGroup { ctx in   // 남은 애니메이션을 멈춤
+            ctx.duration = 0
+            panel.animator().setFrame(slideHome, display: true)
+            panel.animator().alphaValue = 1
+        }
+        panel.setFrame(slideHome, display: true)
+        panel.alphaValue = 1
+        if stash == nil { savePosition() }
+        updateTab()
+        positionToolbar()
+    }
+
+    private func updateTab() {
+        guard let side = stash, !sliding, prefs.clockVisible, !(app?.minimized ?? false), !(app?.isFullscreen ?? false),
+              let vf = (NSScreen.screens.first { $0.frame.intersects(panel.frame) } ?? NSScreen.main)?.visibleFrame else {
+            if stashPanel.isVisible { stashPanel.orderOut(nil); stashTab.reset() }
+            return
+        }
+        let w = StashTab.width, h = min(max(panel.frame.height * 0.8, 44), 84)
+        stashTab.side = side
+        stashTab.theme = prefs.theme.theme
+        stashTab.opacity = prefs.opacity
+        stashTab.toolTip = L("시계 꺼내기")
+        stashTab.setAccessibilityLabel(L("시계 꺼내기"))
+        let y = min(max(panel.frame.midY - h / 2, vf.minY), vf.maxY - h)
+        stashPanel.setFrame(NSRect(x: side == .right ? vf.maxX - w : vf.minX, y: y, width: w, height: h), display: true)
+        if !stashPanel.isVisible { stashPanel.orderFrontRegardless() }
+    }
+
+    private func moveTab(_ dy: CGFloat, done: Bool) {
+        guard stash != nil, let vf = stashPanel.screen?.visibleFrame else { return }
+        let y0 = tabStart ?? panel.frame.minY
+        tabStart = done ? nil : y0
+        var f = panel.frame
+        f.origin.y = min(max(y0 + dy, vf.minY + 16), max(vf.maxY - 16 - f.height, vf.minY))
+        panel.setFrame(f, display: false)
+        if done { savePosition() }
+        updateTab()
+    }
+
+    func didFinishDrag(free: Bool, velocity: CGVector = .zero) {
+        if prefs.flickHide && !free, let vf = (panel.screen ?? NSScreen.main)?.visibleFrame,
+           let side = Stash.side(frame: panel.frame, screen: vf, velocity: velocity) {
+            stash(to: side, velocity: velocity)
+            return
+        }
         if prefs.snap && !free, let vf = (panel.screen ?? NSScreen.main)?.visibleFrame {
             var f = panel.frame
             let inset: CGFloat = 16, range: CGFloat = 28
@@ -852,7 +987,7 @@ final class ClockWindowController {
     }
 
     private func setToolbarVisible(_ v: Bool) {
-        if v && panel.isVisible {
+        if v && shown {
             positionToolbar()
             toolbarPanel.orderFrontRegardless()
         } else {

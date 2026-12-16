@@ -173,7 +173,7 @@ final class AppController: NSObject, NSMenuDelegate {
             header.view = hv
             m.addItem(header)
             m.addItem(.separator())
-            m.addItem(toggle(L("시계 표시"), prefs.clockVisible && !minimized, "t", #selector(toggleClockVisible)))
+            m.addItem(toggle(L("시계 표시"), prefs.clockVisible && !minimized && clock.stash == nil, "t", #selector(toggleClockVisible)))
         }
         for md in Mode.allCases {
             let i = toggle(md.label, prefs.mode == md, nil, #selector(setMode(_:)))
@@ -252,6 +252,7 @@ final class AppController: NSObject, NSMenuDelegate {
     // MARK: 동작
 
     @objc func toggleClockVisible() {
+        if clock.stash != nil && prefs.clockVisible && !minimized && !isFullscreen { clock.unstash(); return }   // 옆에 숨어 있으면 꺼냄
         if minimized { minimized = false; prefs.clockVisible = true }
         else { prefs.clockVisible.toggle() }
         clock.apply(); updateStatusItem()
@@ -412,10 +413,11 @@ final class AppController: NSObject, NSMenuDelegate {
     func showClock() {
         minimized = false
         prefs.clockVisible = true
+        clock.unstash()
         clock.apply(); updateStatusItem()
     }
     private func showClockIfHidden() {
-        if !prefs.clockVisible || minimized { showClock() }
+        if !prefs.clockVisible || minimized || clock.stash != nil { showClock() }
     }
 
     private var soundTimer: Timer?
