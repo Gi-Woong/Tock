@@ -31,7 +31,7 @@ final class SettingsWindowController: NSWindowController {
     required init?(coder: NSCoder) { fatalError() }
 
     private func add<V: View>(_ view: V, _ label: @escaping () -> String, _ icon: NSImage?) {
-        let vc = NSHostingController(rootView: view.frame(width: 560))
+        let vc = NSHostingController(rootView: FitHeight(maxHeight: (NSScreen.main?.visibleFrame.height ?? 900) - 90) { view.frame(width: 560) })
         vc.sizingOptions = .preferredContentSize
         vc.title = label()
         let item = NSTabViewItem(viewController: vc)
@@ -54,6 +54,19 @@ final class SettingsWindowController: NSWindowController {
         tabs.selectedTabViewItemIndex = tab
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+/// 내용만큼의 높이. 화면보다 길면 maxHeight 에서 멈추고 스크롤 (90 = 제목과 탭 막대)
+struct FitHeight<V: View>: View {
+    let maxHeight: CGFloat
+    @ViewBuilder let content: V
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+        }
+        .frame(maxHeight: maxHeight)
     }
 }
 
