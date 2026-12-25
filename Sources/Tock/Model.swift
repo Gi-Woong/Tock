@@ -201,6 +201,8 @@ final class Prefs: ObservableObject {
     /// 끝나기 전 알림 (초). 기본 1분 전
     @Published var preAlerts: [Int] = load("preAlerts", [60]) { didSet { d.set(preAlerts, forKey: "preAlerts") } }
     @Published var timerSound: TimerSound = loadEnum("timerSound", .chime) { didSet { d.set(timerSound.rawValue, forKey: "timerSound") } }
+    /// 타이머 소리 크기 (0...1). 1 = 원래 크기
+    @Published var timerVolume: Double = load("timerVolume", 1) { didSet { d.set(timerVolume, forKey: "timerVolume") } }
     /// 끝날 때 소리를 끌 때까지 반복(최대 1분)
     @Published var soundRepeat: Bool = load("soundRepeat", true) { didSet { d.set(soundRepeat, forKey: "soundRepeat") } }
     @Published var timerNotify: Bool = load("timerNotify", true) { didSet { d.set(timerNotify, forKey: "timerNotify") } }

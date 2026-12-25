@@ -316,14 +316,21 @@ namespace Tock
 
         const int Rate = 44100;
         static readonly Dictionary<string, SoundPlayer> cache = new Dictionary<string, SoundPlayer>();
+        static double cached = 1;   // cache 에 든 소리의 크기
 
-        public static void Play(string id)
+        /// 시스템 기본 소리의 크기는 윈도우 설정을 따르므로 앱에서 바꿀 수 없음
+        public static bool HasVolume(string id) => id != "none" && id != "system";
+
+        /// volume: 0...1, 1 = 원래 크기
+        public static void Play(string id, double volume)
         {
             try
             {
                 if (id == "none") return;
                 if (id == "system") { SystemSounds.Exclamation.Play(); return; }
-                if (!cache.TryGetValue(id, out var p)) { cache[id] = p = new SoundPlayer(new MemoryStream(Wave(id))); p.Load(); }
+                // SoundPlayer 에는 크기 조절이 없어 파형을 다시 만든다. 울리는 중인 소리의 메모리를 버리지 않게 먼저 멈춤
+                if (volume != cached) { Stop(); cache.Clear(); cached = volume; }
+                if (!cache.TryGetValue(id, out var p)) { cache[id] = p = new SoundPlayer(new MemoryStream(Wave(id, volume))); p.Load(); }
                 p.Play();
             }
             catch (Exception e) when (e is InvalidOperationException || e is TimeoutException || e is IOException) { }   // 소리 장치가 없어도 타이머는 계속
@@ -331,7 +338,7 @@ namespace Tock
         public static void Stop() { foreach (var p in cache.Values) p.Stop(); }
 
         /// 음 하나 = 시작(초), 높이(Hz), 크기, 줄어드는 시간(초), 배음
-        public static byte[] Wave(string id)
+        public static byte[] Wave(string id, double volume = 1)
         {
             (double at, double hz, double amp, double decay)[] n;
             double[] harm = { 1, .35, .12 }; var len = 1.8; var square = false;
@@ -358,7 +365,7 @@ namespace Tock
                     v += w * amp * Math.Min(1, q / .004) * Math.Exp(-q / decay * 2.2);
                 }
                 v *= Math.Min(1, (len - t) / .03);   // 끝에서 딱 소리가 나지 않게
-                pcm[i] = (short)(U.Clamp(v * .6, -1, 1) * 32000);
+                pcm[i] = (short)(U.Clamp(v * .6, -1, 1) * U.Clamp(volume, 0, 1) * 32000);
             }
             using (var m = new MemoryStream())
             using (var w = new BinaryWriter(m))

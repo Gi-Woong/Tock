@@ -75,7 +75,7 @@ namespace Tock
             var eng = TimerEngine.I;
             eng.Changed += () => { clock.EngineChanged(); UpdateTray(); };
             eng.Finished += TimerFinished; eng.PreAlerted += PreAlert; eng.Dismissed += StopAlarm;
-            alarm.Tick += (s, e) => { if (Clk.Now() > alarmUntil || eng.Phase != Phase.Finished) alarm.Stop(); else Sounds.Play(p.TimerSound); };
+            alarm.Tick += (s, e) => { if (Clk.Now() > alarmUntil || eng.Phase != Phase.Finished) alarm.Stop(); else Sounds.Play(p.TimerSound, p.TimerVolume); };
             tray.BalloonClick += ShowClock;
             SessionEnding += (s, e) => p.Save();
             ThreadPool.RegisterWaitForSingleObject(reopen, (o, t) => Dispatcher.BeginInvoke((Action)(() => OpenSettings(0))), null, -1, false);
@@ -194,7 +194,7 @@ namespace Tock
 
         void TimerFinished()
         {
-            Sounds.Play(p.TimerSound);
+            Sounds.Play(p.TimerSound, p.TimerVolume);
             if (p.SoundRepeat && p.TimerSound != "none") { alarmUntil = Clk.Now() + 60; alarm.Stop(); alarm.Start(); }
             var t = L10n.Get("타이머가 끝났습니다.");
             var body = TimeFormat.Spoken((long)Math.Round(TimerEngine.I.Duration));
@@ -205,7 +205,7 @@ namespace Tock
         }
         void PreAlert(int s)
         {
-            if (p.TimerSound != "none") Sounds.Play("tick");
+            if (p.TimerSound != "none") Sounds.Play("tick", Sounds.HasVolume(p.TimerSound) ? p.TimerVolume : 1);
             Notify(L10n.Get("타이머"), TimeFormat.LeftSentence(s));
         }
         void StopAlarm() { alarm.Stop(); Sounds.Stop(); tray.Balloon("", ""); }

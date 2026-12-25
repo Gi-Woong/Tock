@@ -163,6 +163,16 @@ namespace Tock
             eng.Reset(); p.TimerOvertime = false; eng.SetDuration(10, true); now += 11; eng.Tick(); now += 61; eng.Tick(); Eq(eng.Phase, Phase.Idle, "returns without overtime"); p.TimerOvertime = true;
             eng.PreAlerted -= pre; eng.Finished -= fin; eng.Dismissed -= dis;
             foreach (var s in Sounds.All) if (s.id != "system" && s.id != "none") Check(Sounds.Wave(s.id).Length > 20000, "sound " + s.id);
+            // 소리 크기: 파형의 최댓값이 비율대로 줄고, 0 이면 무음. 저장값은 0...1 로 제한
+            int Peak(string id, double vol) { var w = Sounds.Wave(id, vol); var m = 0; for (int i = 44; i + 1 < w.Length; i += 2) m = Math.Max(m, Math.Abs((int)BitConverter.ToInt16(w, i))); return m; }
+            foreach (var id in new[] { "chime", "bell", "digital", "soft", "tick" })
+            {
+                var full = Peak(id, 1);
+                Check(full > 3000, "full volume " + id); Check(Math.Abs(Peak(id, .5) - full / 2.0) <= 1, "half volume " + id); Eq(Peak(id, 0), 0, "muted " + id);
+            }
+            Eq(p.TimerVolume, 1.0, "default volume"); p.TimerVolume = .35; Eq(p.TimerVolume, .35, "volume saved"); p.TimerVolume = 7; Eq(p.TimerVolume, 1.0, "volume limit"); p.TimerVolume = 1;
+            foreach (var vol in new[] { 1, .5, 0 }) Sounds.Play("tick", vol);
+            Sounds.Stop();
 
             // 모든 상태를 두 서체로
             p.PreAlerts = new[] { 60, 300 };

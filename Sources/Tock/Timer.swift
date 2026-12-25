@@ -26,14 +26,26 @@ enum TimerSound: String, CaseIterable, Identifiable {
         case .soft: return L("부드럽게"); case .system: return L("시스템 기본"); case .none: return L("없음")
         }
     }
-    func play() {
+    /// 시스템 기본 소리의 크기는 macOS 의 알림 음량을 따르므로 앱에서 바꿀 수 없음
+    var hasVolume: Bool { self != .none && self != .system }
+    func play(volume: Double) {
         switch self {
         case .none: return
         case .system: NSSound.beep()
         default:
             let name = [TimerSound.chime: "Glass", .bell: "Hero", .digital: "Morse", .soft: "Submarine"][self]!
-            NSSound(named: NSSound.Name(name))?.play()
+            Self.play(name, volume: volume)
         }
+    }
+    /// 미리 알림의 짧은 소리
+    func playTick(volume: Double) {
+        if self != .none { Self.play("Tink", volume: hasVolume ? volume : 1) }
+    }
+    private static func play(_ name: String, volume: Double) {
+        guard let s = NSSound(named: NSSound.Name(name)) else { return }
+        s.stop()   // 같은 소리가 아직 울리는 중이면 play() 가 무시됨
+        s.volume = Float(min(max(volume, 0), 1))
+        s.play()
     }
 }
 

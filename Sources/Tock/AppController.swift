@@ -440,13 +440,13 @@ final class AppController: NSObject, NSMenuDelegate {
 
     private func timerFinished() {
         let sound = prefs.timerSound
-        sound.play()
+        sound.play(volume: prefs.timerVolume)
         soundTimer?.invalidate()
         if prefs.soundRepeat && sound != .none {
             let start = Date()
             soundTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
                 if Date().timeIntervalSince(start) > 60 || TimerEngine.shared.phase != .finished { t.invalidate(); self?.soundTimer = nil; return }
-                sound.play()
+                sound.play(volume: Prefs.shared.timerVolume)
             }
         }
         Notifier.shared.post(id: "done", title: L("타이머 끝"),
@@ -458,7 +458,7 @@ final class AppController: NSObject, NSMenuDelegate {
     }
 
     private func preAlert(_ seconds: Int) {
-        if prefs.timerSound != .none { NSSound(named: NSSound.Name("Tink"))?.play() }
+        prefs.timerSound.playTick(volume: prefs.timerVolume)
         let text = seconds % 60 == 0 ? String(format: L("%d분 남았습니다."), seconds / 60) : String(format: L("%d초 남았습니다."), seconds)
         Notifier.shared.post(id: "pre", title: L("타이머"), body: text, category: "pre")
     }

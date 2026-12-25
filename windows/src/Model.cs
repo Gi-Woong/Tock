@@ -309,6 +309,8 @@ namespace Tock
         /// 끝나기 전 알림 (초)
         public int[] PreAlerts { get => L("preAlerts", 60); set => SetL("preAlerts", value); }
         public string TimerSound { get => Sounds.All.Any(x => x.id == S("timerSound", "")) ? S("timerSound", "") : "chime"; set => Set("timerSound", value); }
+        /// 타이머 소리 크기 (0...1)
+        public double TimerVolume { get => N("timerVolume", 1, 0, 1); set => SetN("timerVolume", value); }
         public bool SoundRepeat { get => B("soundRepeat", true); set => SetB("soundRepeat", value); }
         public bool TimerNotify { get => B("timerNotify", true); set => SetB("timerNotify", value); }
         public bool TimerFlash { get => B("timerFlash", true); set => SetB("timerFlash", value); }

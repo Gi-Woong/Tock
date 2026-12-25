@@ -185,6 +185,8 @@ struct SliderRow: View {
     let minLabel: String
     let maxLabel: String
     var valueText: String? = nil
+    /// 손을 뗐을 때
+    var onCommit: () -> Void = {}
 
     var body: some View {
         LabeledContent(title) {
@@ -194,6 +196,7 @@ struct SliderRow: View {
                     value = step.map { (v / $0).rounded() * $0 } ?? v
                 }), in: range) { EmptyView() }
                     minimumValueLabel: { Text(minLabel) } maximumValueLabel: { Text(maxLabel) }
+                    onEditingChanged: { if !$0 { onCommit() } }
                 .font(.caption).foregroundStyle(.secondary)
                 .frame(width: 230)
                 Text(valueText ?? "").monospacedDigit().foregroundStyle(.secondary).frame(width: 46, alignment: .trailing)
@@ -387,7 +390,11 @@ struct TimerSettings: View {
                 Picker(L("끝날 때 소리"), selection: $prefs.timerSound) {
                     ForEach(TimerSound.allCases) { Text($0.label).tag($0) }
                 }
-                .onChange(of: prefs.timerSound) { _, v in v.play() }
+                .onChange(of: prefs.timerSound) { _, v in v.play(volume: prefs.timerVolume) }
+                SliderRow(title: L("소리 크기"), value: $prefs.timerVolume, range: 0...1, step: 0.05,
+                          minLabel: "0", maxLabel: "100", valueText: "\(Int((prefs.timerVolume * 100).rounded()))%",
+                          onCommit: { prefs.timerSound.play(volume: prefs.timerVolume) })
+                    .disabled(!prefs.timerSound.hasVolume)
                 Toggle(L("소리 반복 (최대 1분)"), isOn: $prefs.soundRepeat)
                 Toggle(L("알림 센터에 알림"), isOn: $prefs.timerNotify)
                 Toggle(L("끝나면 시계 깜빡임"), isOn: $prefs.timerFlash)

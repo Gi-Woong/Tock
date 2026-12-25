@@ -379,10 +379,17 @@ namespace Tock
             string Cap() => p.PreAlerts.Length == 0 ? T("끔") : Skin.PreAlertList(p);
             var pre = skin.PreAlertButton(p, Resources, Cap); pre.MaxWidth = 340;
             refresh.Add(() => ((TextBlock)pre.Content).Text = Cap());
+            // 끄는 동안 계속 울리지 않게, 값이 멈추면 한 번 들려줌
+            var preview = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            preview.Tick += (s, e) => { preview.Stop(); Sounds.Play(p.TimerSound, p.TimerVolume); };
+            var volume = Slide(T("소리 크기"), 0, 1, .05, "0", "100", () => p.TimerVolume, v => { if (v == p.TimerVolume) return; p.TimerVolume = v; preview.Stop(); preview.Start(); }, v => Math.Round(v * 100) + "%");
+            void VolumeOn() { volume.IsEnabled = Sounds.HasVolume(p.TimerSound); volume.Opacity = volume.IsEnabled ? 1 : .45; }
+            VolumeOn(); refresh.Add(VolumeOn);
             Card(T("타이머"), T("타이머 시간보다 긴 미리 알림은 건너뜁니다. 끝난 알림은 시계 클릭이나 ⌥⌘E로 끕니다."),
                 Toggle(T("밀리초 표시"), () => p.TimerMillis, v => p.TimerMillis = v),
                 Row(T("끝나기 전 알림"), pre),
-                Pick(T("끝날 때 소리"), Sounds.All.Select(s => (s.id, T(s.label))), () => p.TimerSound, v => { p.TimerSound = v; Sounds.Play(v); }),
+                Pick(T("끝날 때 소리"), Sounds.All.Select(s => (s.id, T(s.label))), () => p.TimerSound, v => { p.TimerSound = v; Sounds.Play(v, p.TimerVolume); }),
+                volume,
                 Toggle(T("소리 반복 (최대 1분)"), () => p.SoundRepeat, v => p.SoundRepeat = v),
                 Toggle(T("알림 센터에 알림"), () => p.TimerNotify, v => p.TimerNotify = v),
                 Toggle(T("끝나면 시계 깜빡임"), () => p.TimerFlash, v => p.TimerFlash = v),
